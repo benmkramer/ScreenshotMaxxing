@@ -10,7 +10,10 @@ import SwiftUI
 struct ScreenshotEditorView: View {
     let imageURL: URL
     private let capture: Capture?
-    private let image: NSImage?
+    private let imageLoad: Task<ScreenshotImage, Error>
+    private let copyAndTrashAction: ([Annotation], @escaping (String) -> Void) -> Void
+    @State private var image: NSImage?
+    @State private var loadFailed = false
     private let editorSettingsStore: EditorSettingsStore
     private let savedFilePresenter: SavedFilePresenter
     private let closeAction: () -> Void
@@ -30,9 +33,11 @@ struct ScreenshotEditorView: View {
 
     init(
         imageURL: URL,
+        imageLoad: Task<ScreenshotImage, Error>,
         capture: Capture? = nil,
         editorSettingsStore: EditorSettingsStore = EditorSettingsStore(),
         savedFilePresenter: SavedFilePresenter = SavedFilePresenter(),
+        copyAndTrashAction: @escaping ([Annotation], @escaping (String) -> Void) -> Void,
         closeAction: @escaping () -> Void = {}
     ) {
         self.imageURL = imageURL
@@ -40,7 +45,8 @@ struct ScreenshotEditorView: View {
         self.editorSettingsStore = editorSettingsStore
         self.savedFilePresenter = savedFilePresenter
         self.closeAction = closeAction
-        self.image = NSImage(contentsOf: imageURL)
+        self.copyAndTrashAction = copyAndTrashAction
+        self.imageLoad = imageLoad
         self._editorState = State(
             initialValue: ScreenshotEditorState(
                 originalImageURL: imageURL,
@@ -50,7 +56,9 @@ struct ScreenshotEditorView: View {
 
     var body: some View {
         Group {
-            if let image {
+            if loadFailed {
+                unavailableImageView
+            } else {
                 VStack(spacing: 0) {
                     EditorToolbar(
                         selectedTool: $editorState.selectedTool,
@@ -103,28 +111,42 @@ struct ScreenshotEditorView: View {
                         copyAndDeleteAction: copyEditedImageAndDeleteCapture,
                         saveAction: saveEditedImage
                     )
+                    .disabled(image == nil)
                     Divider()
-                    ScreenshotImageCanvas(
-                        image: image,
-                        editorState: $editorState,
-                        draftBlurRect: $draftBlurRect,
-                        draftStroke: $draftStroke,
-                        draftArrow: $draftArrow,
-                        draftRectangleRect: $draftRectangleRect,
-                        draftTextRect: $draftTextRect,
-                        editingTextAnnotationID: $editingTextAnnotationID,
-                        zoomScale: zoomScale,
-                        scrollZoomAction: zoomByScroll
-                    )
-                    .simultaneousGesture(canvasMagnificationGesture)
-                    .overlay(alignment: .bottomTrailing) {
-                        if showsResetZoomButton {
-                            resetZoomButton
+                    if let image {
+                        ScreenshotImageCanvas(
+                            image: image,
+                            editorState: $editorState,
+                            draftBlurRect: $draftBlurRect,
+                            draftStroke: $draftStroke,
+                            draftArrow: $draftArrow,
+                            draftRectangleRect: $draftRectangleRect,
+                            draftTextRect: $draftTextRect,
+                            editingTextAnnotationID: $editingTextAnnotationID,
+                            zoomScale: zoomScale,
+                            scrollZoomAction: zoomByScroll
+                        )
+                        .simultaneousGesture(canvasMagnificationGesture)
+                        .overlay(alignment: .bottomTrailing) {
+                            if showsResetZoomButton {
+                                resetZoomButton
+                            }
                         }
+                    } else {
+                        ProgressView("Loading screenshot…")
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
                     }
                 }
-            } else {
-                unavailableImageView
+            }
+        }
+        .task {
+            guard image == nil else { return }
+            do {
+                let source = try await imageLoad.value
+                guard !Task.isCancelled else { return }
+                image = NSImage(cgImage: source.pixels, size: .zero)
+            } catch {
+                loadFailed = true
             }
         }
         .frame(minWidth: 640, minHeight: 420)
@@ -255,35 +277,8 @@ struct ScreenshotEditorView: View {
     }
 
     private func copyEditedImageAndDeleteCapture() {
-        do {
-            let pngData = try ImageRenderer().renderPNG(
-                imageURL: imageURL,
-                annotations: editorState.annotations
-            )
-
-            guard EditorClipboard.copyPNGData(pngData) else {
-                statusMessage = "Copy failed"
-                return
-            }
-
-            guard let capture else {
-                statusMessage = EditorCopyAndTrashStatus.copiedWithoutCaptureMessage(for: .image)
-                closeAfterShowingSuccess()
-                return
-            }
-
-            do {
-                try CaptureMetadataStore().deleteCaptureFromHistoryAndDisk(capture)
-                statusMessage = EditorCopyAndTrashStatus.copiedAndMovedToTrashMessage(for: .image)
-                closeAfterShowingSuccess()
-            } catch {
-                statusMessage = EditorCopyAndTrashStatus.copiedButMoveToTrashFailedMessage(
-                    for: .image,
-                    errorDescription: error.localizedDescription
-                )
-            }
-        } catch {
-            statusMessage = error.localizedDescription
+        copyAndTrashAction(editorState.annotations) { message in
+            statusMessage = message
         }
     }
 
@@ -1756,5 +1751,7 @@ private extension NSImage {
 }
 
 #Preview {
-    ScreenshotEditorView(imageURL: URL(fileURLWithPath: "/tmp/capture.png"))
+    let url = URL(fileURLWithPath: "/tmp/capture.png")
+    ScreenshotEditorView(
+        imageURL: url, imageLoad: Task { try ScreenshotImage(contentsOf: url) }, copyAndTrashAction: { _, _ in })
 }

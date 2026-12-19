@@ -11,6 +11,7 @@ import AppKit
 import Carbon
 import Foundation
 import SwiftData
+import Synchronization
 @testable import ScreenshotMaxxing
 
 @Suite(.serialized)
@@ -1554,7 +1555,7 @@ struct ScreenshotMaxxingTests {
     }
 
     @MainActor
-    @Test func captureMetadataStoreDeletesCaptureHistoryAndTrashesLocalFiles() throws {
+    @Test func captureMetadataStoreDeletesCaptureHistoryAndTrashesLocalFiles() async throws {
         let fileManager = FileManager.default
         let fileTrash = SpyFileTrash()
         let baseDirectory = fileManager.temporaryDirectory
@@ -1585,7 +1586,10 @@ struct ScreenshotMaxxingTests {
         try modelContainer.mainContext.save()
 
         let store = CaptureMetadataStore(modelContainer: modelContainer)
-        try store.deleteCaptureFromHistoryAndDisk(capture, fileManager: fileManager, fileTrash: fileTrash)
+        try await store.deleteCaptureFromHistoryAndDisk(capture) { url in
+            #expect(!Thread.isMainThread)
+            try fileTrash.moveItemToTrash(at: url)
+        }
         let captures = try modelContainer.mainContext.fetch(FetchDescriptor<Capture>())
 
         #expect(captures.isEmpty)
@@ -1720,6 +1724,150 @@ struct ScreenshotMaxxingTests {
         let window = try #require(controller.window)
         #expect(presentedWindows.count == 1)
         #expect(presentedWindows.first === window)
+    }
+
+    @MainActor
+    @Test func copyAndTrashHidesImmediatelyThenPublishesPNGBeforeDeleting() async throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID()).png")
+        let board = NSPasteboard(name: .init("ScreenshotMaxxingTests-\(UUID())"))
+        let original = try makeVerticalSplitPNGData(width: 40, height: 20)
+        try original.write(to: url)
+        defer {
+            try? FileManager.default.removeItem(at: url)
+            board.releaseGlobally()
+        }
+
+        let container = try PersistenceController.makeModelContainer(inMemory: true)
+        let store = CaptureMetadataStore(modelContainer: container)
+        let capture = try store.saveCapture(result: CaptureResult(mode: .area, fileURL: url))
+        let controller = ScreenshotEditorWindowController(imageURL: url, capture: capture) { _ in
+            Issue.record("Should not reopen an editor while copying")
+        }
+        let window = try #require(controller.window)
+        defer { controller.window?.close() }
+        window.alphaValue = 0
+        window.orderBack(nil)
+        #expect(window.isVisible)
+        let loaded = try await controller.imageLoad.value
+        #expect(loaded.pixels.width == 40)
+        #expect(loaded.pixels.height == 20)
+        let initialChangeCount = board.changeCount
+
+        let task = controller.copyAndTrash(
+            annotations: [], pasteboard: board,
+            deleteCapture: { target in
+                #expect(target === capture)
+                #expect(!window.isVisible)
+                #expect(board.data(forType: .png) == original)
+                try await store.deleteCaptureFromHistoryAndDisk(target) { file in
+                    try #require(file == url)
+                    try FileManager.default.removeItem(at: url)
+                }
+            },
+            reportFailure: { Issue.record("Unexpected failure: \($0)") }
+        )
+
+        #expect(!window.isVisible)
+        #expect(board.changeCount == initialChangeCount)
+        controller.show()
+        let duplicate = controller.copyAndTrash(
+            annotations: [], pasteboard: board,
+            deleteCapture: { _ in Issue.record("Unexpected duplicate cleanup") }, reportFailure: { _ in })
+        #expect(duplicate == nil)
+        await task?.value
+        #expect(controller.window == nil)
+        #expect(!FileManager.default.fileExists(atPath: url.fileSystemPath))
+        #expect(try container.mainContext.fetch(FetchDescriptor<Capture>()).isEmpty)
+        #expect(board.data(forType: .png) == original)
+        #expect(board.data(forType: .tiff) != nil)
+    }
+
+    @MainActor
+    @Test func copyAndTrashKeepsNewerClipboardContentAndRestoresEditorForRetry() async throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID()).png")
+        let board = NSPasteboard(name: .init("ScreenshotMaxxingTests-\(UUID())"))
+        try makePNGData(width: 4, height: 5).write(to: url)
+        let capture = Capture(
+            fileName: url.lastPathComponent, captureMode: "area", width: 4, height: 5,
+            originalFilePath: url.fileSystemPath)
+        var restored: NSWindow?
+        let controller = ScreenshotEditorWindowController(imageURL: url, capture: capture) { restored = $0 }
+        defer {
+            controller.window?.close()
+            try? FileManager.default.removeItem(at: url)
+            board.releaseGlobally()
+        }
+        let window = try #require(controller.window)
+        var failure: String?
+        let task = controller.copyAndTrash(
+            annotations: [], pasteboard: board,
+            deleteCapture: { _ in Issue.record("Should never trash after an interrupted copy") },
+            reportFailure: { failure = $0 }
+        )
+        #expect(EditorClipboard.copyString("newer copy", to: board))
+        await task?.value
+
+        #expect(restored === window)
+        #expect(failure?.contains("Clipboard changed") == true)
+        #expect(board.string(forType: .string) == "newer copy")
+        let retry = controller.copyAndTrash(
+            annotations: [], pasteboard: board, deleteCapture: { _ in },
+            reportFailure: { Issue.record("Unexpected retry failure: \($0)") }
+        )
+        await retry?.value
+        #expect(controller.window == nil)
+        #expect(board.data(forType: .png) != nil)
+    }
+
+    @MainActor
+    @Test func copyAndTrashKeepsHistoryAndReportsCleanupFailureAfterCopyingEdits() async throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID()).png")
+        let board = NSPasteboard(name: .init("ScreenshotMaxxingTests-\(UUID())"))
+        try makeVerticalSplitPNGData(width: 80, height: 48).write(to: url)
+        let container = try PersistenceController.makeModelContainer(inMemory: true)
+        let store = CaptureMetadataStore(modelContainer: container)
+        let capture = try store.saveCapture(result: CaptureResult(mode: .area, fileURL: url))
+        var restored: NSWindow?
+        let controller = ScreenshotEditorWindowController(imageURL: url, capture: capture) { restored = $0 }
+        defer {
+            controller.window?.close()
+            try? FileManager.default.removeItem(at: url)
+            board.releaseGlobally()
+        }
+        let window = try #require(controller.window)
+        let annotations = [
+            Annotation(type: .blur(AnnotationBlur(radius: 16)), rect: CGRect(x: 32, y: 32, width: 16, height: 16)),
+            Annotation(
+                type: .text(AnnotationText(content: "Hi", color: .red)), rect: CGRect(x: 2, y: 0, width: 38, height: 32)
+            ),
+        ]
+        var failure: String?
+        let task = controller.copyAndTrash(
+            annotations: annotations, pasteboard: board,
+            deleteCapture: { target in
+                try await store.deleteCaptureFromHistoryAndDisk(target) { _ in
+                    throw CocoaError(.fileWriteNoPermission)
+                }
+            },
+            reportFailure: { failure = $0 }
+        )
+        await task?.value
+
+        #expect(restored === window)
+        #expect(failure?.contains("Copied image, but") == true)
+        #expect(try container.mainContext.fetch(FetchDescriptor<Capture>()).count == 1)
+        for type in [NSPasteboard.PasteboardType.png, .tiff] {
+            let data = try #require(board.data(forType: type))
+            let blurred = try redChannel(in: data, x: 36, y: 40)
+            #expect(blurred > 0.1 && blurred < 0.9)
+            let bitmap = try #require(NSBitmapImageRep(data: data))
+            let hasText = (0..<32).contains { y in
+                (0..<38).contains { x in
+                    (bitmap.colorAt(x: x, y: y)?.usingColorSpace(.deviceRGB)?.redComponent ?? 0) > 0.6
+                }
+            }
+            #expect(hasText)
+        }
     }
 
     @MainActor
@@ -4576,10 +4724,11 @@ struct ScreenshotMaxxingTests {
 
 }
 
-private final class SpyFileTrash: CaptureFileTrashing {
-    private(set) var trashedFileURLs = [URL]()
+private final class SpyFileTrash: CaptureFileTrashing, Sendable {
+    private let urls = Mutex([URL]())
+    var trashedFileURLs: [URL] { urls.withLock { $0 } }
 
     func moveItemToTrash(at fileURL: URL) throws {
-        trashedFileURLs.append(fileURL)
+        urls.withLock { $0.append(fileURL) }
     }
 }

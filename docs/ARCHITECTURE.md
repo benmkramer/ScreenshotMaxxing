@@ -45,13 +45,17 @@ Recordings are saved locally as MP4 or MOV files. Microphone-enabled recordings 
 
 Screenshot editing code lives in `Editor/`.
 
-- `ScreenshotEditorWindowController` creates the editor window.
+- `ScreenshotEditorWindowController` starts loading a `ScreenshotImage` off the main actor while creating the window. The editor enables its toolbar when the full-resolution preview is ready.
 - `AppWindowPresenter` promotes the menu bar app and shows user-facing windows, then requests activation on the next main-queue turn. The deferred request skips windows that have been closed, hidden, or minimized.
 - `ScreenshotEditorView` renders the editor UI and user interactions.
 - `ScreenshotEditorState` manages annotation state, selection, tool settings, undoable editing state, and export state.
 - `Annotation` and `EditorTool` define supported annotations and tools.
 - `ImageRenderer` bakes annotations into exported bitmap pixels.
 - `EditorFileSaver` and `EditorClipboard` handle save/copy operations.
+
+For screenshot Copy & Trash, the window controller immediately hides the editor and retains its state until the operation finishes. It reuses the original bytes for an unannotated single-frame PNG. Otherwise it renders the preview pixels and annotations off the main actor. If the clipboard changed during preparation, the editor reopens without replacing the newer contents. `EditorClipboard` writes PNG data immediately and supplies TIFF on demand from that PNG.
+
+After a successful copy, `CaptureMetadataStore` passes only the capture's file paths to a background task for Trash operations. SwiftData deletion stays on the main actor and follows successful file cleanup. The controller closes the hidden window on success or restores it with a message on failure.
 
 Blur annotations are rendered as pixelated mosaic blocks into exported pixels, but blur is an obscuration tool rather than certified irreversible redaction.
 

@@ -289,7 +289,7 @@ struct VideoEditorView: View {
                 }
 
                 do {
-                    try CaptureMetadataStore().deleteCaptureFromHistoryAndDisk(capture)
+                    try await CaptureMetadataStore().deleteCaptureFromHistoryAndDisk(capture)
                     statusMessage = EditorCopyAndTrashStatus.copiedAndMovedToTrashMessage(for: .video)
                     closeAfterShowingSuccess()
                 } catch {

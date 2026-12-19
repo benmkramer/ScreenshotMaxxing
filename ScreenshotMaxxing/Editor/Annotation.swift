@@ -8,7 +8,7 @@
 import CoreGraphics
 import Foundation
 
-struct Annotation: Identifiable, Equatable {
+nonisolated struct Annotation: Sendable, Identifiable, Equatable {
     var id: UUID
     var type: AnnotationType
     var rect: CGRect
@@ -24,7 +24,7 @@ struct Annotation: Identifiable, Equatable {
     }
 }
 
-enum AnnotationType: Equatable {
+nonisolated enum AnnotationType: Equatable {
     case blur(AnnotationBlur)
     case stroke(AnnotationStroke)
     case rectangle(AnnotationRectangle)
@@ -32,7 +32,7 @@ enum AnnotationType: Equatable {
     case text(AnnotationText)
 }
 
-struct AnnotationRectangle: Equatable {
+nonisolated struct AnnotationRectangle: Equatable {
     static let minimumLineWidth: CGFloat = 1
     static let maximumLineWidth: CGFloat = 24
     static let defaultLineWidth: CGFloat = 4
@@ -59,7 +59,7 @@ struct AnnotationRectangle: Equatable {
     }
 }
 
-struct AnnotationText: Equatable {
+nonisolated struct AnnotationText: Equatable {
     static let defaultText = "Text"
     static let defaultColor = AnnotationColor.black
     static let defaultFontSize: CGFloat = 24
@@ -95,7 +95,7 @@ struct AnnotationText: Equatable {
     }
 }
 
-struct AnnotationBlur: Equatable {
+nonisolated struct AnnotationBlur: Equatable {
     static let minimumRadius: Double = 1
     static let maximumRadius: Double = 80
     static let defaultRadius: Double = 12
@@ -127,7 +127,7 @@ struct AnnotationBlur: Equatable {
     }
 }
 
-struct AnnotationArrow: Equatable {
+nonisolated struct AnnotationArrow: Equatable {
     var startPoint: CGPoint
     var endPoint: CGPoint
     var color: AnnotationColor
@@ -221,7 +221,7 @@ struct AnnotationArrow: Equatable {
     }
 }
 
-struct AnnotationStroke: Equatable {
+nonisolated struct AnnotationStroke: Equatable {
     var kind: AnnotationStrokeKind
     var points: [CGPoint]
     var color: AnnotationColor
@@ -324,7 +324,7 @@ struct AnnotationStroke: Equatable {
     }
 }
 
-struct AnnotationStrokeStyle: Codable, Equatable {
+nonisolated struct AnnotationStrokeStyle: Codable, Equatable {
     static let minimumLineWidth: CGFloat = 1
     static let maximumLineWidth: CGFloat = 48
     static let defaultPen = AnnotationStrokeStyle(color: .red, lineWidth: lineWidth(atScale: 0.25))
@@ -393,7 +393,7 @@ struct StrokeToolSettings: Codable, Equatable {
     }
 }
 
-enum AnnotationStrokeKind: Equatable {
+nonisolated enum AnnotationStrokeKind: Equatable {
     case pen
     case highlighter
 
@@ -407,7 +407,7 @@ enum AnnotationStrokeKind: Equatable {
     }
 }
 
-struct AnnotationColor: Codable, Equatable, Hashable {
+nonisolated struct AnnotationColor: Codable, Equatable, Hashable {
     static let red = AnnotationColor(red: 0.94, green: 0.16, blue: 0.12)
     static let yellow = AnnotationColor(red: 1, green: 0.78, blue: 0.12)
     static let green = AnnotationColor(red: 0.18, green: 0.68, blue: 0.35)
@@ -422,7 +422,7 @@ struct AnnotationColor: Codable, Equatable, Hashable {
     var blue: CGFloat
 }
 
-private extension CGPoint {
+nonisolated private extension CGPoint {
     func transformed(from sourceRect: CGRect, to targetRect: CGRect) -> CGPoint {
         CGPoint(
             x: targetRect.minX + (x - sourceRect.minX) * targetRect.width / sourceRect.width,

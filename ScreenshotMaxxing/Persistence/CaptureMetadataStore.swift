@@ -79,13 +79,18 @@ final class CaptureMetadataStore {
 
     func deleteCaptureFromHistoryAndDisk(
         _ capture: Capture,
-        fileManager: FileManager = .default,
-        fileTrash: CaptureFileTrashing = FileManager.default
-    ) throws {
-        for filePath in uniqueFilePaths(for: capture) where fileManager.fileExists(atPath: filePath) {
-            try fileTrash.moveItemToTrash(at: URL(fileURLWithPath: filePath))
-        }
+        moveToTrash: @escaping @Sendable (URL) throws -> Void = { try FileManager.default.moveItemToTrash(at: $0) }
+    ) async throws {
+        guard capture.modelContext != nil, !capture.isDeleted else { return }
+        let paths = uniqueFilePaths(for: capture)
+        try await Task.detached(priority: .utility) {
+            for path in paths where FileManager.default.fileExists(atPath: path) {
+                try moveToTrash(URL(fileURLWithPath: path))
+            }
+        }.value
 
+        // History may already have removed this capture while Finder was busy.
+        guard capture.modelContext != nil, !capture.isDeleted else { return }
         modelContainer.mainContext.delete(capture)
         try modelContainer.mainContext.save()
     }

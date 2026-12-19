@@ -12,18 +12,12 @@ import UniformTypeIdentifiers
 @MainActor
 enum EditorClipboard {
     static func copyPNGData(_ pngData: Data, to pasteboard: NSPasteboard = .general) -> Bool {
+        let item = NSPasteboardItem()
+        guard item.setData(pngData, forType: .png) else { return false }
+        item.setDataProvider(TIFFProvider(pngData: pngData), forTypes: [.tiff])
+
         pasteboard.clearContents()
-
-        let wrotePNG = pasteboard.setData(pngData, forType: .png)
-        let wroteTIFF: Bool
-
-        if let image = NSImage(data: pngData), let tiffData = image.tiffRepresentation {
-            wroteTIFF = pasteboard.setData(tiffData, forType: .tiff)
-        } else {
-            wroteTIFF = false
-        }
-
-        return wrotePNG || wroteTIFF
+        return pasteboard.writeObjects([item])
     }
 
     static func copyString(_ string: String, to pasteboard: NSPasteboard = .general) -> Bool {
@@ -39,5 +33,22 @@ enum EditorClipboard {
         let wroteMovie = pasteboard.setData(mp4Data, forType: NSPasteboard.PasteboardType(UTType.movie.identifier))
 
         return wroteMP4 || wroteMovie
+    }
+}
+
+// Publish PNG immediately. Only pay for TIFF if a paste destination requests it.
+private final class TIFFProvider: NSObject, NSPasteboardItemDataProvider {
+    private let pngData: Data
+
+    init(pngData: Data) {
+        self.pngData = pngData
+    }
+
+    nonisolated func pasteboard(
+        _ pasteboard: NSPasteboard?, item: NSPasteboardItem, provideDataForType type: NSPasteboard.PasteboardType
+    ) {
+        if type == .tiff, let tiff = NSBitmapImageRep(data: pngData)?.tiffRepresentation {
+            item.setData(tiff, forType: .tiff)
+        }
     }
 }

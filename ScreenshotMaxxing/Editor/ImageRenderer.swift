@@ -12,17 +12,17 @@ import ImageIO
 import AppKit
 import UniformTypeIdentifiers
 
-struct ImageRenderer {
+nonisolated struct ImageRenderer {
     static let defaultBlurRadius = AnnotationBlur.defaultRadius
 
-    private let context: CIContext
-
-    init() {
-        self.context = CIContext()
-    }
+    private static let sharedContext = CIContext()
+    private var context: CIContext { Self.sharedContext }
 
     func renderPNG(imageURL: URL, annotations: [Annotation]) throws -> Data {
-        let sourceImage = try loadImage(from: imageURL)
+        try renderPNG(sourceImage: loadImage(from: imageURL), annotations: annotations)
+    }
+
+    func renderPNG(sourceImage: CIImage, annotations: [Annotation]) throws -> Data {
         let renderedImage = try render(sourceImage: sourceImage, annotations: annotations)
 
         guard let cgImage = context.createCGImage(renderedImage, from: sourceImage.extent) else {
@@ -364,7 +364,7 @@ enum ImageRendererError: LocalizedError, Equatable {
     }
 }
 
-private extension AnnotationColor {
+nonisolated private extension AnnotationColor {
     func cgColor(opacity: CGFloat) -> CGColor {
         CGColor(red: red, green: green, blue: blue, alpha: opacity)
     }

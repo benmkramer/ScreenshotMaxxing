@@ -534,26 +534,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         editorWindowControllers.open(
             matching: { $0.isEditingImage(at: imageURL) },
             makeController: {
-                ScreenshotEditorWindowController(imageURL: imageURL, capture: capture)
+                ScreenshotEditorWindowController(imageURL: imageURL, capture: capture) { [weak self] window in
+                    self?.activateForUserFacingWindow(window)
+                }
             },
             installCloseHandler: { [weak self] controller, removeController in
+                controller.onHide = { self?.refreshAccessoryPolicyAfterWindowClose() }
                 controller.onClose = { closedController in
                     removeController(closedController)
                     self?.refreshAccessoryPolicyAfterWindowClose()
                 }
             },
-            showExisting: { [weak self] controller in
-                guard let window = controller.window else {
-                    return
-                }
-                self?.activateForUserFacingWindow(window)
-            },
-            showNew: { [weak self] controller in
-                guard let window = controller.window else {
-                    return
-                }
-                self?.activateForUserFacingWindow(window)
-            }
+            showExisting: { $0.show() },
+            showNew: { $0.show() }
         )
     }
 

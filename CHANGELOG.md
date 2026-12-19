@@ -6,7 +6,9 @@ This project uses GitHub Releases for official downloadable DMGs. The changelog 
 
 ## Unreleased
 
+- The screenshot editor opens while the image decodes. Copy & Trash hides the editor immediately, copies the screenshot first, and moves files to Trash in the background. If copying or cleanup fails, the editor returns with your edits.
 - Added Homebrew installation through `benmkramer/tap/screenshotmaxxing`, using the official signed and notarized release DMG, and automated verified stable-release cask updates.
+
 ## 2.0.9 - 2026-10-04
 
 - Fixed first-capture editor focus by deferring activation until after the menu bar app has been promoted and its window shown.

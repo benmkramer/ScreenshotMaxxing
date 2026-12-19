@@ -7,12 +7,12 @@
 
 import Foundation
 
-protocol CaptureFileTrashing {
+nonisolated protocol CaptureFileTrashing {
     func moveItemToTrash(at fileURL: URL) throws
 }
 
 extension FileManager: CaptureFileTrashing {
-    func moveItemToTrash(at fileURL: URL) throws {
+    nonisolated func moveItemToTrash(at fileURL: URL) throws {
         var trashedURL: NSURL?
         try trashItem(at: fileURL, resultingItemURL: &trashedURL)
     }

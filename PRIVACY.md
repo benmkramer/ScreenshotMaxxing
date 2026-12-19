@@ -49,6 +49,8 @@ Blur is a pixelated obscuration tool, not certified irreversible redaction. Stro
 
 ## Deletion
 
+In the screenshot editor, Copy & Trash hides the window while the copy finishes. For an unedited PNG, the clipboard can include the original PNG's embedded metadata. If you added annotations, the app renders them into the copied image. The app starts moving the capture's files to Trash only after the clipboard accepts the image. If copying or cleanup fails, the editor reopens with a message. Some files may already be in Trash if cleanup failed.
+
 When you delete captures from history, ScreenshotMaxxing attempts to remove the related local files and metadata. macOS Trash, backups, sync tools, file recovery tools, or manually copied files may retain separate copies outside the app's control.
 
 If a History entry points to a local capture file that is already missing, ScreenshotMaxxing can remove that stale History metadata without moving any files to the Trash.
