@@ -3,34 +3,25 @@
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>Page not found - ScreenshotMaxxing</title>
-    <link rel="icon" type="image/png" sizes="16x16" href="/ScreenshotMaxxing/assets/favicon-16.png">
-    <link rel="icon" type="image/png" sizes="32x32" href="/ScreenshotMaxxing/assets/favicon-32.png">
-    <link rel="apple-touch-icon" href="/ScreenshotMaxxing/assets/apple-touch-icon.png">
-    <link rel="stylesheet" href="/ScreenshotMaxxing/styles.css">
+    <title>Page not found | ScreenshotMaxxing</title>
+    <base href="/ScreenshotMaxxing/">
+    <link rel="icon" type="image/png" sizes="16x16" href="assets/favicon-16.png">
+    <link rel="icon" type="image/png" sizes="32x32" href="assets/favicon-32.png">
+    <link rel="apple-touch-icon" href="assets/apple-touch-icon.png">
+    <link rel="stylesheet" href="styles.css">
+    <script src="site.js" defer></script>
   </head>
   <body>
-    <header class="site-header">
-      <a class="brand" href="/ScreenshotMaxxing/" aria-label="ScreenshotMaxxing home">
-        <img class="brand-mark" src="/ScreenshotMaxxing/assets/app-icon-128.png" width="28" height="28" alt="" aria-hidden="true">
-        <span>ScreenshotMaxxing</span>
-      </a>
-      <nav class="nav-links" aria-label="Primary">
-        <a href="/ScreenshotMaxxing/">Home</a>
-        <a href="https://github.com/benmkramer/ScreenshotMaxxing/releases">Releases</a>
-      </nav>
+    <header class="wrap">
+      <a class="brand" href="./"><img src="assets/app-icon-128.png" width="40" height="40" alt="">ScreenshotMaxxing</a>
+      <nav aria-label="Primary"><a href="https://github.com/benmkramer/ScreenshotMaxxing/releases">Releases</a></nav>
     </header>
-    <main>
-      <section class="hero compact" aria-labelledby="not-found-title">
-        <div class="hero-copy">
-          <h1 id="not-found-title">That page is not here.</h1>
-          <p class="lede">ScreenshotMaxxing is still an offline Mac screen capture utility. The page you requested is not available.</p>
-          <div class="hero-actions">
-            <a class="button primary" href="/ScreenshotMaxxing/">Go home</a>
-            <a class="button secondary" href="https://github.com/benmkramer/ScreenshotMaxxing/releases/latest">Download latest release</a>
-          </div>
-        </div>
-      </section>
+    <main class="missing alpine">
+      <h1>Page not found.</h1>
+      <div class="actions">
+        <a class="button primary" href="./">Go home</a>
+        <a class="button secondary" href="https://github.com/benmkramer/ScreenshotMaxxing/releases/latest">Latest release</a>
+      </div>
     </main>
   </body>
 </html>

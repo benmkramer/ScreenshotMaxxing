@@ -12,6 +12,7 @@ This project uses GitHub Releases for official downloadable DMGs. The changelog 
 - Added Command-Return for Copy & Trash and single-key tool shortcuts, including B for Blur and A for Arrow. Arrow remembers its own color and width and lets you drag either endpoint.
 - Screenshot Undo now restores moved, resized, restyled and deleted marks. Switching tools clears the selection and shows one set of controls at a time.
 - Fixed a Retina scaling issue that could put exported annotations in a different position from the preview.
+- Refreshed the project website with light and dark screenshots of the editor, Settings and recording controls, a Homebrew install command and a new link preview image.
 
 ## 2.0.10 - 2026-12-19
 
