@@ -12,6 +12,38 @@ ScreenshotMaxxing is a local-first native macOS capture utility. It lives in the
 - Local capture history with screenshots, recordings, and thumbnails.
 - Configurable keyboard shortcuts.
 
+## Screenshot editor
+
+The editor follows the Mac’s light or dark appearance. All seven tools stay in the title bar. A second row shows settings for the active tool or selected mark. Switching tools leaves existing marks on the screenshot.
+
+| Shortcut | Action |
+| --- | --- |
+| ⌘ Return | Copy the image, then move its capture files to Trash and remove it from History |
+| B / A | Blur / Arrow |
+| V / P / H | Select / Pen / Highlighter |
+| R / T | Rectangle / Text |
+| ⌘ Z | Undo the last annotation change |
+| Delete | Remove the selected annotation |
+
+These shortcuts apply in the screenshot editor and pause during text entry. With Arrow active, drag either end of a selected arrow to adjust its direction or length. Use Select to resize it with the bounding box.
+
+The two other file actions keep the capture. The copy icon saves the edited image and copies it to the clipboard. The save icon saves the edited image, reveals it in Finder and copies its file path.
+
+### Text labels
+
+Press **T**, then click the screenshot and type. New labels aim for about 20 points on screen at the current zoom. The Size control shows the font size in image pixels. Zooming the editor leaves existing labels unchanged.
+
+- The box grows as you type and wraps at the image edge. Return starts a new line.
+- Drag out a box or drag a side handle to set the wrap width. Click **Auto width** to fit the words again.
+- Drag a corner to scale the text and box together. Drag the border to move the label.
+- Press Escape or click away to finish. Click a label with Text active or double-click it with Select to edit again. Empty labels are discarded.
+
+## Settings
+
+Choose **Settings…** in the menu bar or press **⌘,** while the app is active. Click a shortcut and press a new key combination. Escape cancels recording. Use Reset beside a changed shortcut, or press Delete while recording, to restore its default.
+
+Use **Show in Finder** for either the original or edited captures folder. Open at login and mono audio export for edited videos are under General.
+
 ## Privacy
 
 ScreenshotMaxxing is designed to work offline. It does not use accounts, subscriptions, usage tracking, hosted capture libraries, or cloud sync.

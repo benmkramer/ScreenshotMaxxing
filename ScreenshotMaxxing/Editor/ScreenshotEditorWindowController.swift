@@ -124,9 +124,12 @@ final class ScreenshotEditorWindowController: NSObject, NSWindowDelegate {
         let window = NSWindow(contentViewController: hostingController)
         window.animationBehavior = .none
         window.title = ScreenshotEditorWindowController.windowTitle(for: imageURL)
-        window.setContentSize(NSSize(width: 900, height: 620))
-        window.minSize = NSSize(width: 640, height: 420)
         window.styleMask = [.titled, .closable, .miniaturizable, .resizable]
+        window.titleVisibility = .hidden
+        window.toolbarStyle = .unified
+        window.titlebarSeparatorStyle = .line
+        window.setContentSize(NSSize(width: 900, height: 620))
+        window.contentMinSize = NSSize(width: 640, height: 420)
         window.isReleasedWhenClosed = false
         return window
     }

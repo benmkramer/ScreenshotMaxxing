@@ -47,9 +47,11 @@ Screenshot editing code lives in `Editor/`.
 
 - `ScreenshotEditorWindowController` starts loading a `ScreenshotImage` off the main actor while creating the window. The editor enables its toolbar when the full-resolution preview is ready.
 - `AppWindowPresenter` promotes the menu bar app and shows user-facing windows, then requests activation on the next main-queue turn. The deferred request skips windows that have been closed, hidden, or minimized.
-- `ScreenshotEditorView` renders the editor UI and user interactions.
-- `ScreenshotEditorState` manages annotation state, selection, tool settings, undoable editing state, and export state.
+- `ScreenshotEditorView` hosts the canvas and status messages. `ScreenshotEditorToolbar` supplies native title bar items, editor-local shortcuts and a single contextual settings row. The window retains its filename for window management even when the title is hidden.
+- `ScreenshotEditorState` owns selection, the active tool and an in-memory history of up to 100 annotation changes. Continuous drags and slider adjustments each produce one undo step. `EditorSettingsStore` persists pen, highlighter and arrow styles. Older settings seed Arrow from Pen.
+- `ImageCanvasGeometry` applies the preview inset when fitting the screenshot and mapping gestures to image coordinates. `ScreenshotPreviewImage` uses decoded pixel dimensions for this mapping so additional AppKit display representations cannot shift exported annotations. The inset, border, shadow and selection handles are preview-only.
 - `Annotation` and `EditorTool` define supported annotations and tools.
+- `TextBoxLayout` uses the canvas scale when creating a label. The label stores its font size and bounds in image pixels. Side handles set a fixed wrap width, corner handles scale the font and width together, and height follows the laid-out lines. `AnnotationTextView` hosts a plain AppKit text view for input. `AnnotationTextLayout` uses a separate TextKit stack per layout for measurement, preview and export. Empty drafts stay out of exports and undo snapshots.
 - `ImageRenderer` bakes annotations into exported bitmap pixels.
 - `EditorFileSaver` and `EditorClipboard` handle save/copy operations.
 
@@ -98,7 +100,7 @@ Microphone access is requested by `RecordingController` only when microphone rec
 
 ## Preferences And Shortcuts
 
-- `Preferences/` owns user-facing settings.
+- `Preferences/` supplies the same compact Settings view to the menu bar window and SwiftUI Settings scene. The shortcut recorder displays Mac modifier symbols and keeps the full names for accessibility. Reset displays the shortcut returned by the registration callback, including after a conflict.
 - `Shortcuts/HotKeyManager.swift` registers global keyboard shortcuts.
 - `Shortcuts/ShortcutSettingsStore.swift` persists shortcut configuration.
 

@@ -47,27 +47,33 @@ struct GlobalKeyboardShortcut: Codable, Equatable {
     }
 
     var displayString: String {
-        var parts: [String] = []
+        (modifierLabels.map { $0.name } + [Self.keyDisplayName(for: keyCode)]).joined(separator: "-")
+    }
+
+    var compactDisplayString: String {
+        (modifierLabels.map { $0.symbol } + [Self.keyDisplayName(for: keyCode)]).joined(separator: "\u{2009}")
+    }
+
+    private var modifierLabels: [(name: String, symbol: String)] {
+        var parts: [(String, String)] = []
 
         if carbonModifiers & UInt32(controlKey) != 0 {
-            parts.append("Control")
+            parts.append(("Control", "⌃"))
         }
 
         if carbonModifiers & UInt32(optionKey) != 0 {
-            parts.append("Option")
+            parts.append(("Option", "⌥"))
         }
 
         if carbonModifiers & UInt32(shiftKey) != 0 {
-            parts.append("Shift")
+            parts.append(("Shift", "⇧"))
         }
 
         if carbonModifiers & UInt32(cmdKey) != 0 {
-            parts.append("Command")
+            parts.append(("Command", "⌘"))
         }
 
-        parts.append(Self.keyDisplayName(for: keyCode))
-
-        return parts.joined(separator: "-")
+        return parts
     }
 
     var isReservedSystemScreenshotShortcut: Bool {

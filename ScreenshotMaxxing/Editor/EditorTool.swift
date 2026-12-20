@@ -16,7 +16,19 @@ enum EditorTool: String, CaseIterable, Identifiable {
     case arrow
     case text
 
-    static let implementedTools: [EditorTool] = [.select, .blur, .pen, .highlighter, .rectangle, .arrow, .text]
+    static let implementedTools: [EditorTool] = [.select, .blur, .arrow, .pen, .highlighter, .rectangle, .text]
+
+    var shortcut: Character {
+        switch self {
+        case .select: "v"
+        case .blur: "b"
+        case .arrow: "a"
+        case .pen: "p"
+        case .highlighter: "h"
+        case .rectangle: "r"
+        case .text: "t"
+        }
+    }
 
     var id: String {
         rawValue
@@ -46,9 +58,9 @@ enum EditorTool: String, CaseIterable, Identifiable {
         case .select:
             "cursorarrow"
         case .blur:
-            "eye.slash"
+            "square.grid.3x3.fill"
         case .pen:
-            "pencil.tip"
+            "pencil"
         case .highlighter:
             "highlighter"
         case .rectangle:
@@ -90,7 +102,4 @@ enum EditorTool: String, CaseIterable, Identifiable {
         }
     }
 
-    var showsStrokeControls: Bool {
-        strokeKind != nil || self == .arrow
-    }
 }

@@ -17,6 +17,16 @@ enum AnnotationResizeHandle: CaseIterable, Hashable {
     case bottom
     case bottomLeft
     case left
+
+    static let textHandles: [Self] = [.topLeft, .topRight, .bottomLeft, .bottomRight, .left, .right]
+}
+
+enum ArrowEndpoint: CaseIterable {
+    case start, end
+
+    func point(on arrow: AnnotationArrow) -> CGPoint {
+        self == .start ? arrow.startPoint : arrow.endPoint
+    }
 }
 
 struct ScreenshotEditorState: Equatable {
@@ -29,76 +39,57 @@ struct ScreenshotEditorState: Equatable {
     static let maximumBlurRadius = AnnotationBlur.maximumRadius
 
     let originalImageURL: URL
-    var selectedTool: EditorTool
-    var annotations: [Annotation]
+    private(set) var selectedTool: EditorTool
+    private(set) var annotations: [Annotation]
+    private var undoHistory: [[Annotation]] = []
+    private var continuousEditStart: [Annotation]?
+    private var lastTextEditID: UUID?
+    private var textLayout: TextBoxLayout?
+    private var hasCustomTextSize = false
+    private(set) var editingTextID: UUID?
+
+    var exportAnnotations: [Annotation] {
+        annotations.filter { mark in
+            if case .text(let text) = mark.type { return !text.isBlank }
+            return true
+        }
+    }
+
+    var canUndo: Bool { !undoHistory.isEmpty && continuousEditStart == nil }
+
     var selectedAnnotationID: UUID?
     var strokeToolSettings: StrokeToolSettings
     var blurToolSettings: AnnotationBlur
     var rectangleToolSettings: AnnotationRectangle
     var textToolSettings: AnnotationText
 
-    var selectedAnnotationUsesStrokeStyle: Bool {
-        guard let selectedAnnotationID,
-            let annotation = annotation(id: selectedAnnotationID)
-        else {
-            return false
+    // An existing mark owns the inspector until another tool is chosen.
+    var settingsTool: EditorTool? {
+        guard let selectedAnnotationID, let mark = annotation(id: selectedAnnotationID) else {
+            return selectedTool == .select ? nil : selectedTool
         }
-
-        switch annotation.type {
-        case .stroke, .arrow:
-            return true
-        case .blur, .rectangle, .text:
-            return false
-        }
-    }
-
-    var selectedAnnotationUsesBlurStyle: Bool {
-        guard let selectedAnnotationID,
-            let annotation = annotation(id: selectedAnnotationID)
-        else {
-            return false
-        }
-
-        switch annotation.type {
-        case .blur:
-            return true
-        case .stroke, .arrow, .rectangle, .text:
-            return false
+        switch mark.type {
+        case .blur: return .blur
+        case .stroke(let stroke): return stroke.kind == .pen ? .pen : .highlighter
+        case .rectangle: return .rectangle
+        case .arrow: return .arrow
+        case .text: return .text
         }
     }
 
-    var selectedAnnotationUsesTextContent: Bool {
-        guard let selectedAnnotationID,
-            case .text = annotation(id: selectedAnnotationID)?.type
-        else {
-            return false
-        }
-
-        return true
+    mutating func selectTool(_ tool: EditorTool) {
+        setContinuousEditing(false)
+        selectedTool = tool
+        selectAnnotation(id: nil)
     }
 
-    var selectedAnnotationUsesRectangleStyle: Bool {
-        guard let selectedAnnotationID,
-            case .rectangle = annotation(id: selectedAnnotationID)?.type
-        else {
-            return false
-        }
+    var selectedTextUsesAutoWidth: Bool? { selectedTextAnnotation()?.autoWidth }
 
-        return true
-    }
-
-    var selectedAnnotationUsesTextStyle: Bool {
-        selectedAnnotationUsesTextContent
-    }
-
-    var selectedText: String {
-        guard let selectedAnnotationID,
-            case .text(let text) = annotation(id: selectedAnnotationID)?.type
-        else {
-            return AnnotationText.defaultText
-        }
-
-        return text.content
+    mutating func configureTextLayout(_ geometry: ImageCanvasGeometry) {
+        guard geometry.imageRect.width > 0 else { return }
+        let layout = TextBoxLayout(geometry)
+        textLayout = layout
+        if !hasCustomTextSize { textToolSettings.fontSize = layout.startingFontSize }
     }
 
     var selectedRectangleColor: AnnotationColor {
@@ -157,7 +148,7 @@ struct ScreenshotEditorState: Equatable {
 
         let blur = AnnotationBlur(radius: radius ?? selectedBlurRadius)
         let annotation = Annotation(id: id, type: .blur(blur), rect: rect)
-        annotations.append(annotation)
+        changeAnnotations { $0.append(annotation) }
         blurToolSettings = blur
         selectAnnotation(id: annotation.id)
         return annotation
@@ -184,7 +175,7 @@ struct ScreenshotEditorState: Equatable {
         }
 
         let annotation = Annotation(id: id, type: .stroke(stroke), rect: stroke.visibleBounds)
-        annotations.append(annotation)
+        changeAnnotations { $0.append(annotation) }
         strokeToolSettings.update(stroke.style, for: kind)
         selectAnnotation(id: annotation.id)
         return annotation
@@ -210,8 +201,8 @@ struct ScreenshotEditorState: Equatable {
         }
 
         let annotation = Annotation(id: id, type: .arrow(arrow), rect: arrow.visibleBounds)
-        annotations.append(annotation)
-        strokeToolSettings.update(arrow.style, for: .pen)
+        changeAnnotations { $0.append(annotation) }
+        strokeToolSettings.arrow = arrow.style
         selectAnnotation(id: annotation.id)
         return annotation
     }
@@ -224,30 +215,54 @@ struct ScreenshotEditorState: Equatable {
 
         let rectangle = rectangleToolSettings.normalized
         let annotation = Annotation(id: id, type: .rectangle(rectangle), rect: rect)
-        annotations.append(annotation)
+        changeAnnotations { $0.append(annotation) }
         selectAnnotation(id: annotation.id)
         return annotation
     }
 
     @discardableResult
-    mutating func addText(_ text: String = AnnotationText.defaultText, rect: CGRect, id: UUID = UUID()) -> Annotation? {
-        guard rect.width > 0, rect.height > 0 else {
-            return nil
-        }
-
-        let textAnnotation = AnnotationText(
-            content: Self.normalizedText(text),
-            color: textToolSettings.color,
-            fontSize: textToolSettings.fontSize
-        )
-        let annotation = Annotation(id: id, type: .text(textAnnotation), rect: rect)
-        annotations.append(annotation)
-        selectAnnotation(id: annotation.id)
+    mutating func addText(
+        _ content: String = "", at origin: CGPoint, wrappingAt width: CGFloat? = nil, id: UUID = UUID()
+    ) -> Annotation? {
+        finishTextEditing()
+        let text = AnnotationText(
+            content: content, color: textToolSettings.color, fontSize: textToolSettings.fontSize,
+            autoWidth: width == nil)
+        let proposed = CGRect(origin: origin, size: CGSize(width: width ?? 0, height: 0))
+        guard let rect = textLayout?.fit(text, in: proposed, editing: content.isEmpty) else { return nil }
+        let annotation = Annotation(id: id, type: .text(text), rect: rect)
+        changeAnnotations { $0.append(annotation) }
+        selectAnnotation(id: id)
+        if content.isEmpty { editingTextID = id }
         return annotation
     }
 
+    mutating func beginTextEditing(id: UUID) {
+        guard editingTextID != id, textContent(id: id) != nil else { return }
+        selectAnnotation(id: id)
+        editingTextID = id
+    }
+
+    mutating func finishTextEditing() {
+        guard let id = editingTextID else { return }
+        let wasTyping = lastTextEditID == id
+        editingTextID = nil
+        lastTextEditID = nil
+        guard let index = annotations.firstIndex(where: { $0.id == id }),
+            case .text(let text) = annotations[index].type
+        else { return }
+        if text.isBlank {
+            annotations.remove(at: index)
+            if selectedAnnotationID == id { selectedAnnotationID = nil }
+        } else if text.autoWidth, let rect = textLayout?.fit(text, in: annotations[index].rect, editing: false) {
+            annotations[index].rect = rect
+        }
+        if wasTyping, undoHistory.last == annotations { undoHistory.removeLast() }
+    }
+
     mutating func removeAnnotation(id: UUID) {
-        annotations.removeAll { $0.id == id }
+        if editingTextID == id { editingTextID = nil }
+        changeAnnotations { $0.removeAll { $0.id == id } }
         if selectedAnnotationID == id {
             selectedAnnotationID = nil
         }
@@ -262,6 +277,8 @@ struct ScreenshotEditorState: Equatable {
     }
 
     mutating func selectAnnotation(id: UUID?) {
+        if editingTextID != id { finishTextEditing() }
+        lastTextEditID = nil
         selectedAnnotationID = id
         guard let id else {
             return
@@ -273,7 +290,7 @@ struct ScreenshotEditorState: Equatable {
         case .rectangle(let rectangle):
             rectangleToolSettings = rectangle.normalized
         case .text(let text):
-            textToolSettings = text.normalized
+            textToolSettings.color = text.color
         case .stroke, .arrow, nil:
             break
         }
@@ -354,6 +371,14 @@ struct ScreenshotEditorState: Equatable {
         within imageSize: CGSize
     ) {
         let imageBounds = CGRect(origin: .zero, size: imageSize)
+        if case .text(let text) = originalAnnotation.type {
+            guard let index = annotations.firstIndex(where: { $0.id == id }),
+                let (resized, rect) = textLayout?.resize(
+                    text, rect: originalAnnotation.rect, handle: handle, by: translation)
+            else { return }
+            changeAnnotations { $0[index] = Annotation(id: id, type: .text(resized), rect: rect) }
+            return
+        }
         let resizedRect = originalAnnotation.rect.resized(
             by: translation,
             handle: handle,
@@ -364,19 +389,64 @@ struct ScreenshotEditorState: Equatable {
         updateAnnotation(id: id, from: originalAnnotation, to: resizedRect)
     }
 
-    mutating func undoLastAnnotation() {
-        let removedAnnotation = annotations.popLast()
+    mutating func moveArrowEndpoint(
+        _ endpoint: ArrowEndpoint, from original: Annotation, by translation: CGSize, within size: CGSize
+    ) {
+        guard case .arrow(var arrow) = original.type, selectedAnnotationID == original.id else { return }
+        let start = endpoint.point(on: arrow)
+        let target = CGPoint(
+            x: min(max(start.x + translation.width, 0), size.width),
+            y: min(max(start.y + translation.height, 0), size.height))
+        switch endpoint {
+        case .start: arrow.startPoint = target
+        case .end: arrow.endPoint = target
+        }
+        guard arrow.hasVisibleLength else { return }
+        updateSelectedArrow { $0 = arrow }
+    }
 
-        if selectedAnnotationID == removedAnnotation?.id {
-            selectedAnnotationID = nil
+    // Record one undo step per drag or slider adjustment.
+    mutating func setContinuousEditing(_ editing: Bool) {
+        if editing {
+            if continuousEditStart == nil { continuousEditStart = exportAnnotations }
+        } else if let before = continuousEditStart {
+            continuousEditStart = nil
+            recordUndo(before)
         }
     }
 
+    private mutating func changeAnnotations(
+        typingIn textID: UUID? = nil, _ change: (inout [Annotation]) -> Void
+    ) {
+        if continuousEditStart != nil || (textID != nil && lastTextEditID == textID) {
+            change(&annotations)
+        } else {
+            let before = exportAnnotations
+            change(&annotations)
+            guard recordUndo(before) else { return }
+        }
+        lastTextEditID = textID
+    }
+
+    @discardableResult
+    private mutating func recordUndo(_ before: [Annotation]) -> Bool {
+        guard before != exportAnnotations else { return false }
+        undoHistory.append(before)
+        if undoHistory.count > 100 { undoHistory.removeFirst() }
+        return true
+    }
+
+    mutating func undoLastAnnotation() {
+        guard canUndo, let previous = undoHistory.popLast() else { return }
+        editingTextID = nil
+        annotations = previous
+        selectAnnotation(id: nil)
+    }
+
     mutating func updateSelectedStrokeColor(_ color: AnnotationColor) {
-        let kind = activeStrokeStyleKind ?? .pen
         var style = selectedStrokeStyle
         style.color = color
-        strokeToolSettings.update(style, for: kind)
+        setStrokeStyle(style)
         updateSelectedStroke { stroke in
             stroke.color = color
         }
@@ -386,11 +456,10 @@ struct ScreenshotEditorState: Equatable {
     }
 
     mutating func updateSelectedStrokeLineWidth(_ lineWidth: CGFloat) {
-        let kind = activeStrokeStyleKind ?? .pen
         let clampedLineWidth = AnnotationStrokeStyle.clampedLineWidth(lineWidth)
         var style = selectedStrokeStyle
         style.lineWidth = clampedLineWidth
-        strokeToolSettings.update(style, for: kind)
+        setStrokeStyle(style)
         updateSelectedStroke { stroke in
             stroke.lineWidth = clampedLineWidth
         }
@@ -415,17 +484,18 @@ struct ScreenshotEditorState: Equatable {
         updateText(id: selectedAnnotationID, text)
     }
 
-    mutating func updateText(id: UUID, _ text: String) {
-        guard
-            let annotationIndex = annotations.firstIndex(where: { $0.id == id }),
-            case .text(var textAnnotation) = annotations[annotationIndex].type
-        else {
-            return
+    @discardableResult
+    mutating func updateText(id: UUID, _ text: String) -> Bool {
+        guard let index = annotations.firstIndex(where: { $0.id == id }),
+            case .text(var annotation) = annotations[index].type
+        else { return false }
+        annotation.content = text
+        guard let rect = textLayout?.fit(annotation, in: annotations[index].rect, editing: editingTextID == id)
+        else { return false }
+        changeAnnotations(typingIn: id) {
+            $0[index] = Annotation(id: id, type: .text(annotation), rect: rect)
         }
-
-        textAnnotation.content = Self.editableText(text)
-        annotations[annotationIndex].type = .text(textAnnotation.normalized)
-        textToolSettings = textAnnotation.normalized
+        return true
     }
 
     mutating func updateSelectedRectangleColor(_ color: AnnotationColor) {
@@ -451,21 +521,18 @@ struct ScreenshotEditorState: Equatable {
     }
 
     mutating func updateSelectedTextFontSize(_ fontSize: CGFloat) {
-        let clampedFontSize = AnnotationText.clampedFontSize(fontSize)
-        textToolSettings.fontSize = clampedFontSize
-        updateSelectedTextAnnotation { text in
-            text.fontSize = clampedFontSize
-        }
+        let clamped = AnnotationText.clampedFontSize(fontSize)
+        if selectedTextAnnotation() != nil, !updateSelectedTextAnnotation({ $0.fontSize = clamped }) { return }
+        textToolSettings.fontSize = clamped
+        hasCustomTextSize = true
+    }
+
+    mutating func setTextAutoWidth(_ enabled: Bool) {
+        updateSelectedTextAnnotation { $0.autoWidth = enabled }
     }
 
     func strokeStyle(for kind: AnnotationStrokeKind) -> AnnotationStrokeStyle {
         strokeToolSettings.style(for: kind)
-    }
-
-    static func textRect(startingAt origin: CGPoint, within imageSize: CGSize) -> CGRect {
-        let imageBounds = CGRect(origin: .zero, size: imageSize)
-        let preferredRect = CGRect(origin: origin, size: AnnotationText.defaultSize)
-        return preferredRect.clamped(within: imageBounds)
     }
 
     private mutating func updateAnnotation(id: UUID, from originalAnnotation: Annotation, to rect: CGRect) {
@@ -473,19 +540,20 @@ struct ScreenshotEditorState: Equatable {
             return
         }
 
-        switch originalAnnotation.type {
-        case .stroke(var stroke):
-            stroke.transformPoints(from: originalAnnotation.rect, to: rect)
-            annotations[annotationIndex].type = .stroke(stroke)
-            annotations[annotationIndex].rect = stroke.visibleBounds
-        case .arrow(var arrow):
-            arrow.transformPoints(from: originalAnnotation.rect, to: rect)
-            annotations[annotationIndex].type = .arrow(arrow)
-            annotations[annotationIndex].rect = arrow.visibleBounds
-        case .blur, .rectangle, .text:
-            annotations[annotationIndex].rect = rect
+        changeAnnotations { marks in
+            switch originalAnnotation.type {
+            case .stroke(var stroke):
+                stroke.transformPoints(from: originalAnnotation.rect, to: rect)
+                marks[annotationIndex].type = .stroke(stroke)
+                marks[annotationIndex].rect = stroke.visibleBounds
+            case .arrow(var arrow):
+                arrow.transformPoints(from: originalAnnotation.rect, to: rect)
+                marks[annotationIndex].type = .arrow(arrow)
+                marks[annotationIndex].rect = arrow.visibleBounds
+            case .blur, .rectangle, .text:
+                marks[annotationIndex].rect = rect
+            }
         }
-
         selectedAnnotationID = id
     }
 
@@ -498,8 +566,10 @@ struct ScreenshotEditorState: Equatable {
         }
 
         update(&stroke)
-        annotations[annotationIndex].type = .stroke(stroke)
-        annotations[annotationIndex].rect = stroke.visibleBounds
+        changeAnnotations {
+            $0[annotationIndex].type = .stroke(stroke)
+            $0[annotationIndex].rect = stroke.visibleBounds
+        }
     }
 
     private mutating func updateSelectedArrow(_ update: (inout AnnotationArrow) -> Void) {
@@ -511,8 +581,10 @@ struct ScreenshotEditorState: Equatable {
         }
 
         update(&arrow)
-        annotations[annotationIndex].type = .arrow(arrow)
-        annotations[annotationIndex].rect = arrow.visibleBounds
+        changeAnnotations {
+            $0[annotationIndex].type = .arrow(arrow)
+            $0[annotationIndex].rect = arrow.visibleBounds
+        }
     }
 
     private mutating func updateSelectedBlur(_ update: (inout AnnotationBlur) -> Void) {
@@ -524,7 +596,7 @@ struct ScreenshotEditorState: Equatable {
         }
 
         update(&blur)
-        annotations[annotationIndex].type = .blur(blur.normalized)
+        changeAnnotations { $0[annotationIndex].type = .blur(blur.normalized) }
     }
 
     private mutating func updateSelectedRectangle(_ update: (inout AnnotationRectangle) -> Void) {
@@ -536,19 +608,20 @@ struct ScreenshotEditorState: Equatable {
         }
 
         update(&rectangle)
-        annotations[annotationIndex].type = .rectangle(rectangle.normalized)
+        changeAnnotations { $0[annotationIndex].type = .rectangle(rectangle.normalized) }
     }
 
-    private mutating func updateSelectedTextAnnotation(_ update: (inout AnnotationText) -> Void) {
-        guard let selectedAnnotationID,
-            let annotationIndex = annotations.firstIndex(where: { $0.id == selectedAnnotationID }),
-            case .text(var text) = annotations[annotationIndex].type
-        else {
-            return
-        }
-
+    @discardableResult
+    private mutating func updateSelectedTextAnnotation(_ update: (inout AnnotationText) -> Void) -> Bool {
+        guard let id = selectedAnnotationID,
+            let index = annotations.firstIndex(where: { $0.id == id }),
+            case .text(var text) = annotations[index].type
+        else { return false }
         update(&text)
-        annotations[annotationIndex].type = .text(text.normalized)
+        guard let rect = textLayout?.fit(text, in: annotations[index].rect, editing: editingTextID == id)
+        else { return false }
+        changeAnnotations { $0[index] = Annotation(id: id, type: .text(text), rect: rect) }
+        return true
     }
 
     private func selectedBlurAnnotation() -> AnnotationBlur? {
@@ -601,12 +674,12 @@ struct ScreenshotEditorState: Equatable {
         return text
     }
 
-    private var activeStrokeStyleKind: AnnotationStrokeKind? {
-        if selectedArrowAnnotation() != nil || selectedTool == .arrow {
-            return .pen
+    private mutating func setStrokeStyle(_ style: AnnotationStrokeStyle) {
+        if settingsTool == .arrow {
+            strokeToolSettings.arrow = style.normalized
+        } else {
+            strokeToolSettings.update(style, for: settingsTool?.strokeKind ?? .pen)
         }
-
-        return selectedStrokeAnnotation()?.kind ?? selectedTool.strokeKind
     }
 
     private var selectedStrokeStyle: AnnotationStrokeStyle {
@@ -618,6 +691,7 @@ struct ScreenshotEditorState: Equatable {
             return selectedStroke.style
         }
 
+        if selectedTool == .arrow { return strokeToolSettings.arrow }
         guard let strokeKind = selectedTool.strokeKind else {
             return strokeToolSettings.style(for: .pen)
         }
@@ -625,14 +699,6 @@ struct ScreenshotEditorState: Equatable {
         return strokeToolSettings.style(for: strokeKind)
     }
 
-    private static func normalizedText(_ text: String) -> String {
-        let trimmedText = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        return trimmedText.isEmpty ? AnnotationText.defaultText : trimmedText
-    }
-
-    private static func editableText(_ text: String) -> String {
-        text
-    }
 }
 
 private extension CGRect {

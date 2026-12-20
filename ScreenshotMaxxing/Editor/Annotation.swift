@@ -60,30 +60,31 @@ nonisolated struct AnnotationRectangle: Equatable {
 }
 
 nonisolated struct AnnotationText: Equatable {
-    static let defaultText = "Text"
+    static let placeholder = "Type here"
     static let defaultColor = AnnotationColor.black
     static let defaultFontSize: CGFloat = 24
     static let minimumFontSize: CGFloat = 8
-    static let maximumFontSize: CGFloat = 96
-    static let minimumWidth: CGFloat = 40
-    static let minimumHeight: CGFloat = 24
-    static let defaultSize = CGSize(width: 160, height: 48)
+    static let maximumFontSize: CGFloat = 192
 
     var content: String
     var color: AnnotationColor
     var fontSize: CGFloat
+    var autoWidth: Bool
+
+    var isBlank: Bool { content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
 
     init(
-        content: String = Self.defaultText, color: AnnotationColor = Self.defaultColor,
-        fontSize: CGFloat = Self.defaultFontSize
+        content: String = "", color: AnnotationColor = Self.defaultColor,
+        fontSize: CGFloat = Self.defaultFontSize, autoWidth: Bool = true
     ) {
         self.content = content
         self.color = color
         self.fontSize = Self.clampedFontSize(fontSize)
+        self.autoWidth = autoWidth
     }
 
     var normalized: AnnotationText {
-        AnnotationText(content: content, color: color, fontSize: fontSize)
+        AnnotationText(content: content, color: color, fontSize: fontSize, autoWidth: autoWidth)
     }
 
     static func clampedFontSize(_ fontSize: CGFloat) -> CGFloat {
@@ -361,11 +362,13 @@ nonisolated struct AnnotationStrokeStyle: Codable, Equatable {
 struct StrokeToolSettings: Codable, Equatable {
     static let defaultSettings = StrokeToolSettings(
         pen: .defaultPen,
-        highlighter: .defaultHighlighter
+        highlighter: .defaultHighlighter,
+        arrow: .defaultPen
     )
 
     var pen: AnnotationStrokeStyle
     var highlighter: AnnotationStrokeStyle
+    var arrow: AnnotationStrokeStyle
 
     func style(for kind: AnnotationStrokeKind) -> AnnotationStrokeStyle {
         switch kind {
@@ -388,8 +391,19 @@ struct StrokeToolSettings: Codable, Equatable {
     var normalized: StrokeToolSettings {
         StrokeToolSettings(
             pen: pen.normalized,
-            highlighter: highlighter.normalized
+            highlighter: highlighter.normalized,
+            arrow: arrow.normalized
         )
+    }
+}
+
+extension StrokeToolSettings {
+    init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        pen = try values.decode(AnnotationStrokeStyle.self, forKey: .pen)
+        highlighter = try values.decode(AnnotationStrokeStyle.self, forKey: .highlighter)
+        // Earlier versions used the pen style for both tools.
+        arrow = try values.decodeIfPresent(AnnotationStrokeStyle.self, forKey: .arrow) ?? pen
     }
 }
 

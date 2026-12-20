@@ -13,22 +13,26 @@ struct ShortcutRecorderView: NSViewRepresentable {
     let shortcut: GlobalKeyboardShortcut
     let onShortcutChange: (GlobalKeyboardShortcut) -> Bool
     let onShortcutReset: () -> GlobalKeyboardShortcut
+    let onRecordingChange: (Bool) -> Void
 
     init(
         shortcut: GlobalKeyboardShortcut,
         onShortcutChange: @escaping (GlobalKeyboardShortcut) -> Bool,
-        onShortcutReset: (() -> GlobalKeyboardShortcut)? = nil
+        onShortcutReset: (() -> GlobalKeyboardShortcut)? = nil,
+        onRecordingChange: @escaping (Bool) -> Void = { _ in }
     ) {
         self.shortcut = shortcut
         self.onShortcutChange = onShortcutChange
         self.onShortcutReset = onShortcutReset ?? { shortcut }
+        self.onRecordingChange = onRecordingChange
     }
 
     func makeNSView(context: Context) -> ShortcutRecorderButton {
         ShortcutRecorderButton(
             shortcut: shortcut,
             onShortcutChange: onShortcutChange,
-            onShortcutReset: onShortcutReset
+            onShortcutReset: onShortcutReset,
+            onRecordingChange: onRecordingChange
         )
     }
 
@@ -36,12 +40,14 @@ struct ShortcutRecorderView: NSViewRepresentable {
         nsView.setShortcut(shortcut)
         nsView.onShortcutChange = onShortcutChange
         nsView.onShortcutReset = onShortcutReset
+        nsView.onRecordingChange = onRecordingChange
     }
 }
 
 final class ShortcutRecorderButton: NSButton {
     var onShortcutChange: (GlobalKeyboardShortcut) -> Bool
     var onShortcutReset: () -> GlobalKeyboardShortcut
+    var onRecordingChange: (Bool) -> Void
 
     private var shortcut: GlobalKeyboardShortcut
     private var isRecording = false
@@ -49,11 +55,13 @@ final class ShortcutRecorderButton: NSButton {
     init(
         shortcut: GlobalKeyboardShortcut,
         onShortcutChange: @escaping (GlobalKeyboardShortcut) -> Bool,
-        onShortcutReset: @escaping () -> GlobalKeyboardShortcut
+        onShortcutReset: @escaping () -> GlobalKeyboardShortcut,
+        onRecordingChange: @escaping (Bool) -> Void = { _ in }
     ) {
         self.shortcut = shortcut
         self.onShortcutChange = onShortcutChange
         self.onShortcutReset = onShortcutReset
+        self.onRecordingChange = onRecordingChange
         super.init(frame: .zero)
 
         bezelStyle = .rounded
@@ -73,6 +81,12 @@ final class ShortcutRecorderButton: NSButton {
         true
     }
 
+    override var intrinsicContentSize: NSSize {
+        var size = super.intrinsicContentSize
+        size.width = max(size.width, 110)
+        return size
+    }
+
     func setShortcut(_ shortcut: GlobalKeyboardShortcut) {
         self.shortcut = shortcut
 
@@ -82,12 +96,19 @@ final class ShortcutRecorderButton: NSButton {
     }
 
     @objc private func startRecording() {
+        guard window?.makeFirstResponder(self) == true else { return }
         isRecording = true
         title = "Type shortcut"
-        window?.makeFirstResponder(self)
+        toolTip = "Press Escape to cancel or Delete to reset."
+        onRecordingChange(true)
     }
 
     override func keyDown(with event: NSEvent) {
+        guard isRecording else {
+            super.keyDown(with: event)
+            return
+        }
+
         if Int(event.keyCode) == kVK_Escape {
             stopRecording()
             return
@@ -116,18 +137,28 @@ final class ShortcutRecorderButton: NSButton {
     }
 
     override func resignFirstResponder() -> Bool {
-        isRecording = false
-        refreshTitle()
-        return super.resignFirstResponder()
+        guard super.resignFirstResponder() else { return false }
+        finishRecording()
+        return true
     }
 
     private func stopRecording() {
-        isRecording = false
+        finishRecording()
+        if window?.firstResponder === self {
+            window?.makeFirstResponder(nil)
+        }
+    }
+
+    private func finishRecording() {
+        if isRecording {
+            isRecording = false
+            onRecordingChange(false)
+        }
         refreshTitle()
-        window?.makeFirstResponder(nil)
     }
 
     private func refreshTitle() {
-        title = shortcut.displayString
+        title = shortcut.compactDisplayString
+        toolTip = shortcut.displayString
     }
 }

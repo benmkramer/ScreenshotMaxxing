@@ -19,7 +19,7 @@ By default, capture files are stored under:
 
 The app stores capture metadata locally with SwiftData. Metadata includes fields such as file name, creation time, media type, capture mode, dimensions, original file path, edited file path, favorite state, video duration, thumbnail path, and whether microphone or system audio was enabled for a recording.
 
-The app also stores local preferences such as global shortcuts, recording audio defaults, and the last selected Capture Options pane in macOS preferences.
+The app also stores global shortcuts, pen, highlighter and arrow styles, recording audio defaults, and the last selected Capture Options pane in macOS preferences. The screenshot editor keeps annotation undo history in memory while editing.
 
 Screenshots, videos, edits, thumbnails, and metadata are not uploaded by ScreenshotMaxxing. They leave your Mac only when you explicitly share, copy, save, move, back up, or sync them through macOS or another app.
 
@@ -49,7 +49,7 @@ Blur is a pixelated obscuration tool, not certified irreversible redaction. Stro
 
 ## Deletion
 
-In the screenshot editor, Copy & Trash hides the window while the copy finishes. For an unedited PNG, the clipboard can include the original PNG's embedded metadata. If you added annotations, the app renders them into the copied image. The app starts moving the capture's files to Trash only after the clipboard accepts the image. If copying or cleanup fails, the editor reopens with a message. Some files may already be in Trash if cleanup failed.
+In the screenshot editor, Copy & Trash (Command-Return) hides the window while the copy finishes. For an unedited PNG, the clipboard can include the original PNG's embedded metadata. If you added annotations, the app renders them into the copied image. The app starts moving the capture's files to Trash only after the clipboard accepts the image. If copying or cleanup fails, the editor reopens with a message. Some files may already be in Trash if cleanup failed.
 
 When you delete captures from history, ScreenshotMaxxing attempts to remove the related local files and metadata. macOS Trash, backups, sync tools, file recovery tools, or manually copied files may retain separate copies outside the app's control.
 
