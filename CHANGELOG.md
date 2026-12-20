@@ -6,6 +6,8 @@ This project uses GitHub Releases for official downloadable DMGs. The changelog 
 
 ## Unreleased
 
+## 2.1.0 - 2026-12-20
+
 - Settings now shows all three keyboard shortcuts, both capture folders, login and mono audio export in one window. Changed shortcuts have a Reset button.
 - Screenshot text starts at a readable size and grows as you type. Drag corners to scale the text, drag sides to wrap it, or choose Auto width. Empty labels are left out of saved and copied images.
 - The screenshot editor now groups its tools in a compact title bar with light and dark appearances. Copy & Trash stays visible at narrow widths, and messages appear below the canvas.
