@@ -140,6 +140,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func handleUITestLaunchAction() {
+        #if DEBUG
+            if let path = ProcessInfo.processInfo.environment["SCREENSHOTMAXXING_UI_TEST_IMAGE"] {
+                openEditor(for: URL(fileURLWithPath: path), capture: nil)
+                editorWindowControllers.controllers.first?.window?.setContentSize(NSSize(width: 640, height: 420))
+                return
+            }
+        #endif
         let arguments = ProcessInfo.processInfo.arguments
         if arguments.contains("--screenshotmaxxing-ui-test-open-capture-options") {
             let selectedPane: CaptureOptionsPane? =
@@ -615,10 +622,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             let rootView = try makePreferencesView()
             let hostingController = NSHostingController(rootView: rootView)
             let window = NSWindow(contentViewController: hostingController)
-            window.title = "Preferences - ScreenshotMaxxing"
-            window.setContentSize(NSSize(width: 560, height: 380))
-            window.minSize = NSSize(width: 520, height: 360)
             window.styleMask = [.titled, .closable, .miniaturizable, .resizable]
+            window.title = "Settings"
+            window.titlebarAppearsTransparent = true
+            window.backgroundColor = PreferencesView.backgroundColor
+            window.contentMinSize = PreferencesView.minimumSize
+            window.setContentSize(PreferencesView.initialSize)
             window.isReleasedWhenClosed = false
 
             let windowController = NSWindowController(window: window)

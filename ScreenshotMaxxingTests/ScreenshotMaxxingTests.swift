@@ -11,6 +11,7 @@ import AppKit
 import Carbon
 import Foundation
 import SwiftData
+import class SwiftUI.NSHostingController
 import Synchronization
 @testable import ScreenshotMaxxing
 
@@ -377,7 +378,45 @@ struct ScreenshotMaxxingTests {
     }
 
     @Test func editorToolbarShowsImplementedAnnotationTools() {
-        #expect(EditorTool.implementedTools == [.select, .blur, .pen, .highlighter, .rectangle, .arrow, .text])
+        #expect(EditorTool.implementedTools == [.select, .blur, .arrow, .pen, .highlighter, .rectangle, .text])
+        #expect(EditorTool.implementedTools.map(\.shortcut) == Array("vbaphrt"))
+        #expect(Set(EditorTool.implementedTools) == Set(EditorTool.allCases))
+    }
+
+    @MainActor
+    @Test func switchingFromBlurToArrowKeepsTheMarkAndReplacesItsControls() throws {
+        var state = ScreenshotEditorState(originalImageURL: URL(fileURLWithPath: "/tmp/capture.png"))
+        #expect(state.settingsTool == nil)
+        state.selectTool(.blur)
+        let addedBlur = state.addBlurRect(CGRect(x: 10, y: 5, width: 100, height: 20), radius: 27)
+        let blur = try #require(addedBlur)
+        #expect(state.settingsTool == .blur)
+        state.selectTool(.arrow)
+        #expect(state.selectedAnnotationID == nil)
+        #expect(state.settingsTool == .arrow)
+        state.updateSelectedStrokeColor(.green)
+        state.updateSelectedStrokeLineWidth(6)
+        #expect(state.annotations == [blur])
+        #expect(state.strokeToolSettings.arrow == AnnotationStrokeStyle(color: .green, lineWidth: 6))
+        #expect(state.strokeToolSettings.pen == .defaultPen)
+        state.selectTool(.select)
+        state.selectAnnotation(id: blur.id)
+        #expect(state.settingsTool == .blur)
+        #expect(state.selectedBlurRadius == 27)
+        state.selectTool(.arrow)
+        #expect(state.selectedStrokeColor == .green)
+        #expect(state.selectedStrokeLineWidth == 6)
+    }
+
+    @MainActor
+    @Test func previousEditorPreferencesSeedArrowWithoutLinkingFuturePenChanges() throws {
+        let oldSettings = StrokeToolSettings.defaultSettings
+        let legacy = try JSONEncoder().encode(["pen": oldSettings.pen, "highlighter": oldSettings.highlighter])
+        var settings = try JSONDecoder().decode(StrokeToolSettings.self, from: legacy)
+        #expect(settings.arrow == oldSettings.pen)
+        settings.update(AnnotationStrokeStyle(color: .blue, lineWidth: 3), for: .pen)
+        #expect(settings.arrow == oldSettings.pen)
+        #expect(settings.highlighter == oldSettings.highlighter)
     }
 
     @Test func editorToolbarActionsDistinguishCopySaveAndCopyTrash() {
@@ -441,6 +480,7 @@ struct ScreenshotMaxxingTests {
         var settings = StrokeToolSettings.defaultSettings
         settings.update(AnnotationStrokeStyle(color: .black, lineWidth: 7), for: .pen)
         settings.update(AnnotationStrokeStyle(color: .green, lineWidth: 40), for: .highlighter)
+        settings.arrow = AnnotationStrokeStyle(color: .blue, lineWidth: 11)
 
         let store = EditorSettingsStore(userDefaults: userDefaults)
         try store.saveStrokeToolSettings(settings)
@@ -1727,6 +1767,37 @@ struct ScreenshotMaxxingTests {
     }
 
     @MainActor
+    @Test func compactEditorUsesCommandReturnForCopyAndTrash() async throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID()).png")
+        try makePNGData(width: 40, height: 20).write(to: url)
+        defer { try? FileManager.default.removeItem(at: url) }
+
+        var attempts: [[Annotation]] = []
+        let editor = ScreenshotEditorView(
+            imageURL: url, imageLoad: Task { try ScreenshotImage(contentsOf: url) },
+            copyAndTrashAction: { marks, _ in attempts.append(marks) })
+        let window = NSWindow(contentViewController: NSHostingController(rootView: editor))
+        window.isReleasedWhenClosed = false
+        defer { window.close() }
+        window.titleVisibility = .hidden
+        window.toolbarStyle = .unified
+        window.setContentSize(NSSize(width: 900, height: 620))
+        window.contentView?.layoutSubtreeIfNeeded()
+        func returnKey(_ modifiers: NSEvent.ModifierFlags) throws -> NSEvent {
+            try #require(
+                NSEvent.keyEvent(
+                    with: .keyDown, location: .zero, modifierFlags: modifiers, timestamp: 0,
+                    windowNumber: window.windowNumber, context: nil, characters: "\r",
+                    charactersIgnoringModifiers: "\r", isARepeat: false, keyCode: UInt16(kVK_Return)))
+        }
+        let shortcut = try returnKey(.command)
+        try await waitForCondition(window.performKeyEquivalent(with: shortcut))
+        #expect(attempts == [[]])
+        _ = window.performKeyEquivalent(with: try returnKey([]))
+        #expect(attempts.count == 1)
+    }
+
+    @MainActor
     @Test func copyAndTrashHidesImmediatelyThenPublishesPNGBeforeDeleting() async throws {
         let url = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID()).png")
         let board = NSPasteboard(name: .init("ScreenshotMaxxingTests-\(UUID())"))
@@ -2007,6 +2078,48 @@ struct ScreenshotMaxxingTests {
         )
     }
 
+    @MainActor
+    @Test func retinaPreviewExportsMarksAtSourcePixelCoordinates() async throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID()).png")
+        try makeVerticalSplitPNGData(width: 160, height: 80).write(to: url)
+        defer { try? FileManager.default.removeItem(at: url) }
+
+        let source = try ScreenshotImage(contentsOf: url)
+        let preview = ScreenshotPreviewImage(pixels: source.pixels)
+        let retina = try #require(NSBitmapImageRep(data: try makePNGData(width: 320, height: 160)))
+        retina.size = preview.displayImage.size
+        preview.displayImage.addRepresentation(retina)
+        let geometry = ImageCanvasGeometry(
+            imageSize: preview.pixelSize, containerSize: CGSize(width: 120, height: 80),
+            displayScale: 2, previewInset: 20)
+        let blur = try #require(geometry.imageRect(forViewRect: CGRect(x: 54, y: 24, width: 12, height: 12)))
+        let tail = try #require(geometry.imagePoint(forViewPoint: CGPoint(x: 72, y: 50)))
+        let tip = try #require(geometry.imagePoint(forViewPoint: CGPoint(x: 92, y: 50)))
+        #expect(blur == CGRect(x: 68, y: 8, width: 24, height: 24))
+        #expect(tip == CGPoint(x: 144, y: 60))
+
+        var state = ScreenshotEditorState(originalImageURL: url)
+        state.addBlurRect(blur, radius: 32)
+        state.addArrow(from: tail, to: tip, color: .blue, lineWidth: 6)
+        let result = try await source.clipboardPNG(annotations: state.annotations)
+        let arrow = try color(in: result, x: 120, y: 60)
+        #expect(arrow.blueComponent > 0.5 && arrow.redComponent < 0.4)
+        let blurred = try redChannel(in: result, x: 76, y: 20)
+        #expect(blurred > 0.1 && blurred < 0.9)
+        #expect(try redChannel(in: result, x: 76, y: 40) < 0.1)
+    }
+
+    @Test func compactPreviewKeepsImageCoordinatesAlignedWithTheInset() throws {
+        let geometry = ImageCanvasGeometry(
+            imageSize: CGSize(width: 1200, height: 600),
+            containerSize: CGSize(width: 640, height: 400), displayScale: 2, previewInset: 20)
+        #expect(geometry.imageRect == CGRect(x: 20, y: 50, width: 600, height: 300))
+        #expect(geometry.imagePoint(forViewPoint: CGPoint(x: 19, y: 50)) == nil)
+        let mark = CGRect(x: 12, y: 10, width: 120, height: 60)
+        let roundTrip = geometry.imageRect(forViewRect: geometry.viewRect(forImageRect: mark))
+        #expect(roundTrip == mark)
+    }
+
     @Test func imageCanvasFitsImageWithoutDistortion() {
         let geometry = ImageCanvasGeometry(
             imageSize: CGSize(width: 200, height: 100),
@@ -2155,7 +2268,7 @@ struct ScreenshotMaxxingTests {
 
         #expect(annotation.type == .blur(AnnotationBlur(radius: 48)))
         #expect(state.selectedBlurRadius == 48)
-        #expect(state.selectedAnnotationUsesBlurStyle)
+        #expect(state.settingsTool == .blur)
     }
 
     @MainActor
@@ -2225,11 +2338,11 @@ struct ScreenshotMaxxingTests {
         #expect(state.selectedAnnotationID == secondAnnotationID)
         #expect(state.selectedStrokeColor == .yellow)
         #expect(state.selectedStrokeLineWidth == 12)
-        #expect(state.selectedAnnotationUsesStrokeStyle)
+        #expect(state.settingsTool == .highlighter)
 
         #expect(state.selectAnnotation(containing: CGPoint(x: 50, y: 40)) == nil)
         #expect(state.selectedAnnotationID == nil)
-        #expect(!state.selectedAnnotationUsesStrokeStyle)
+        #expect(state.settingsTool == nil)
     }
 
     @MainActor
@@ -2263,7 +2376,7 @@ struct ScreenshotMaxxingTests {
     }
 
     @MainActor
-    @Test func editorStateStoresArrowAnnotationsWithPenStyle() throws {
+    @Test func editorStateStoresArrowAnnotationsWithIndependentStyle() throws {
         let imageURL = URL(fileURLWithPath: "/tmp/capture.png")
         let annotationID = UUID(uuidString: "00000000-0000-0000-0000-000000000024")!
         var state = ScreenshotEditorState(originalImageURL: imageURL)
@@ -2286,7 +2399,7 @@ struct ScreenshotMaxxingTests {
         #expect(state.selectedAnnotationID == annotationID)
         #expect(state.selectedStrokeColor == .blue)
         #expect(state.selectedStrokeLineWidth == 10)
-        #expect(state.strokeStyle(for: .pen) == AnnotationStrokeStyle(color: .blue, lineWidth: 10))
+        #expect(state.strokeToolSettings.arrow == AnnotationStrokeStyle(color: .blue, lineWidth: 10))
         #expect(annotation == Annotation(id: annotationID, type: .arrow(arrow), rect: arrow.visibleBounds))
     }
 
@@ -2316,7 +2429,7 @@ struct ScreenshotMaxxingTests {
         #expect(state.selectedAnnotationID == secondAnnotationID)
         #expect(state.selectedStrokeColor == .green)
         #expect(state.selectedStrokeLineWidth == 12)
-        #expect(state.selectedAnnotationUsesStrokeStyle)
+        #expect(state.settingsTool == .arrow)
 
         #expect(state.selectAnnotation(containing: CGPoint(x: 50, y: 40)) == nil)
         #expect(state.selectedAnnotationID == nil)
@@ -2346,7 +2459,7 @@ struct ScreenshotMaxxingTests {
 
         #expect(arrow.color == .black)
         #expect(arrow.lineWidth == 14)
-        #expect(state.strokeStyle(for: .pen) == AnnotationStrokeStyle(color: .black, lineWidth: 14))
+        #expect(state.strokeToolSettings.arrow == AnnotationStrokeStyle(color: .black, lineWidth: 14))
         #expect(annotation.rect == arrow.visibleBounds)
     }
 
@@ -2399,28 +2512,26 @@ struct ScreenshotMaxxingTests {
         let annotationID = UUID(uuidString: "00000000-0000-0000-0000-000000000031")!
         var state = ScreenshotEditorState(originalImageURL: imageURL, selectedTool: .text)
 
-        let addedAnnotation = state.addText(
-            "  Ship it  ", rect: CGRect(x: 20, y: 30, width: 80, height: 40), id: annotationID)
+        state.configureTextLayout(
+            ImageCanvasGeometry(
+                imageSize: CGSize(width: 500, height: 300), containerSize: CGSize(width: 500, height: 300)))
+        let addedAnnotation = state.addText("Ship it", at: CGPoint(x: 20, y: 30), id: annotationID)
         let annotation = try #require(addedAnnotation)
 
         #expect(state.selectedAnnotationID == annotationID)
-        #expect(state.selectedAnnotationUsesTextContent)
-        #expect(
-            annotation
-                == Annotation(
-                    id: annotationID,
-                    type: .text(AnnotationText(content: "Ship it")),
-                    rect: CGRect(x: 20, y: 30, width: 80, height: 40)
-                ))
+        #expect(state.settingsTool == .text)
+        #expect(annotation.type == .text(AnnotationText(content: "Ship it", fontSize: 20)))
+        #expect(annotation.rect.origin == CGPoint(x: 20, y: 30))
 
         state.updateSelectedText("Done now ")
 
-        #expect(state.annotation(id: annotationID)?.type == .text(AnnotationText(content: "Done now ")))
+        #expect(state.annotation(id: annotationID)?.type == .text(AnnotationText(content: "Done now ", fontSize: 20)))
         #expect(state.textContent(id: annotationID) == "Done now ")
         state.updateText(id: annotationID, "Edited inline")
-        #expect(state.annotation(id: annotationID)?.type == .text(AnnotationText(content: "Edited inline")))
+        #expect(
+            state.annotation(id: annotationID)?.type == .text(AnnotationText(content: "Edited inline", fontSize: 20)))
         state.updateText(id: annotationID, "")
-        #expect(state.annotation(id: annotationID)?.type == .text(AnnotationText(content: "")))
+        #expect(state.annotation(id: annotationID)?.type == .text(AnnotationText(content: "", fontSize: 20)))
         #expect(state.selectAnnotation(containing: CGPoint(x: 30, y: 40)) == annotationID)
     }
 
@@ -2430,7 +2541,10 @@ struct ScreenshotMaxxingTests {
         let annotationID = UUID(uuidString: "00000000-0000-0000-0000-000000000033")!
         var state = ScreenshotEditorState(originalImageURL: imageURL, selectedTool: .text)
 
-        state.addText("Label", rect: CGRect(x: 20, y: 30, width: 80, height: 40), id: annotationID)
+        state.configureTextLayout(
+            ImageCanvasGeometry(
+                imageSize: CGSize(width: 500, height: 300), containerSize: CGSize(width: 500, height: 300)))
+        state.addText("Label", at: CGPoint(x: 20, y: 30), id: annotationID)
         state.updateSelectedTextColor(.green)
         state.updateSelectedTextFontSize(36)
 
@@ -2450,20 +2564,20 @@ struct ScreenshotMaxxingTests {
     }
 
     @MainActor
-    @Test func editorStateCreatesDefaultTextRectInsideImageBounds() {
-        let rect = ScreenshotEditorState.textRect(
-            startingAt: CGPoint(x: 190, y: 90),
-            within: CGSize(width: 200, height: 100)
-        )
-
-        #expect(
-            rect
-                == CGRect(
-                    x: 40,
-                    y: 52,
-                    width: AnnotationText.defaultSize.width,
-                    height: AnnotationText.defaultSize.height
-                ))
+    @Test func editorStateCreatesDefaultTextRectInsideImageBounds() throws {
+        let size = CGSize(width: 200, height: 100)
+        var state = ScreenshotEditorState(originalImageURL: URL(fileURLWithPath: "/tmp/text.png"))
+        state.configureTextLayout(ImageCanvasGeometry(imageSize: size, containerSize: size))
+        let added = state.addText(at: CGPoint(x: 190, y: 90))
+        let draft = try #require(added)
+        #expect(CGRect(origin: .zero, size: size).contains(draft.rect))
+        #expect(draft.rect.maxX == size.width)
+        #expect(draft.rect.maxY == size.height)
+        #expect(draft.rect.width >= 128)
+        #expect(state.exportAnnotations.isEmpty)
+        #expect(!state.canUndo)
+        state.finishTextEditing()
+        #expect(state.annotations.isEmpty)
     }
 
     @MainActor
@@ -2497,6 +2611,52 @@ struct ScreenshotMaxxingTests {
 
         #expect(state.annotations.map(\.id) == [secondAnnotationID])
         #expect(state.selectedAnnotationID == nil)
+    }
+
+    @MainActor
+    @Test func editorUndoGroupsChangesAndRestoresDeletedAnnotations() throws {
+        var state = ScreenshotEditorState(originalImageURL: URL(fileURLWithPath: "/tmp/capture.png"))
+        let added = state.addBlurRect(CGRect(x: 15, y: 10, width: 40, height: 25))
+        let blur = try #require(added)
+        let size = CGSize(width: 300, height: 160)
+        state.setContinuousEditing(true)
+        state.updateSelectedBlurRadius(16)
+        state.updateSelectedBlurRadius(40)
+        state.setContinuousEditing(false)
+        let styled = try #require(state.annotations.first)
+        state.setContinuousEditing(true)
+        for shift in [5, 15, 25] {
+            state.moveAnnotation(id: blur.id, from: styled, by: CGSize(width: shift, height: 0), within: size)
+        }
+        state.setContinuousEditing(false)
+        let moved = try #require(state.annotations.first)
+        state.resizeAnnotation(
+            id: blur.id, from: moved, handle: .bottomRight, by: CGSize(width: 20, height: 5), within: size)
+        let resized = try #require(state.annotations.first)
+        state.removeSelectedAnnotation()
+        #expect(state.annotations.isEmpty)
+        #expect(state.canUndo)
+        for expected in [resized, moved, styled, blur] {
+            state.undoLastAnnotation()
+            #expect(state.annotations == [expected])
+        }
+        state.undoLastAnnotation()
+        #expect(state.annotations.isEmpty)
+        #expect(!state.canUndo)
+    }
+
+    @MainActor
+    @Test func textEditingSessionUndoesAsOneChange() throws {
+        var state = ScreenshotEditorState(originalImageURL: URL(fileURLWithPath: "/tmp/capture.png"))
+        state.configureTextLayout(
+            ImageCanvasGeometry(
+                imageSize: CGSize(width: 500, height: 300), containerSize: CGSize(width: 500, height: 300)))
+        let added = state.addText("Note", at: CGPoint(x: 20, y: 20))
+        let text = try #require(added)
+        state.updateText(id: text.id, "New")
+        state.updateText(id: text.id, "New note")
+        state.undoLastAnnotation()
+        #expect(state.annotations == [text])
     }
 
     @MainActor
@@ -2635,6 +2795,29 @@ struct ScreenshotMaxxingTests {
         #expect(arrow.endPoint == CGPoint(x: 130, y: 70))
         #expect(movedAnnotation.rect == arrow.visibleBounds)
         #expect(state.selectedAnnotationID == annotationID)
+    }
+
+    @MainActor
+    @Test func arrowHandlesMoveOnlyOneEndpointAndKeepItsBoundsCurrent() throws {
+        var state = ScreenshotEditorState(originalImageURL: URL(fileURLWithPath: "/tmp/capture.png"))
+        state.selectTool(.arrow)
+        let original = state.addArrow(
+            from: CGPoint(x: 40, y: 65), to: CGPoint(x: 100, y: 20), color: .red, lineWidth: 5)
+        let mark = try #require(original)
+        let size = CGSize(width: 120, height: 80)
+        state.moveArrowEndpoint(.end, from: mark, by: CGSize(width: 40, height: -30), within: size)
+        let changed = try #require(state.annotations.first)
+        guard case .arrow(let arrow) = changed.type else {
+            Issue.record("Missing arrow")
+            return
+        }
+        #expect(arrow.startPoint == CGPoint(x: 40, y: 65))
+        #expect(arrow.endPoint == CGPoint(x: 120, y: 0))
+        #expect(changed.rect == arrow.visibleBounds)
+        state.moveArrowEndpoint(.start, from: changed, by: CGSize(width: 80, height: -65), within: size)
+        #expect(state.annotations == [changed])
+        state.undoLastAnnotation()
+        #expect(state.annotations == [mark])
     }
 
     @MainActor

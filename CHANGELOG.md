@@ -6,6 +6,14 @@ This project uses GitHub Releases for official downloadable DMGs. The changelog 
 
 ## Unreleased
 
+- Settings now shows all three keyboard shortcuts, both capture folders, login and mono audio export in one window. Changed shortcuts have a Reset button.
+- Screenshot text starts at a readable size and grows as you type. Drag corners to scale the text, drag sides to wrap it, or choose Auto width. Empty labels are left out of saved and copied images.
+- The screenshot editor now groups its tools in a compact title bar with light and dark appearances. Copy & Trash stays visible at narrow widths, and messages appear below the canvas.
+- Added Command-Return for Copy & Trash and single-key tool shortcuts, including B for Blur and A for Arrow. Arrow remembers its own color and width and lets you drag either endpoint.
+- Screenshot Undo now restores moved, resized, restyled and deleted marks. Switching tools clears the selection and shows one set of controls at a time.
+- Fixed a Retina scaling issue that could put exported annotations in a different position from the preview.
+- Refreshed the project website with light and dark screenshots of the editor, Settings and recording controls, a Homebrew install command and a new link preview image.
+
 ## 2.0.10 - 2026-12-19
 
 - The screenshot editor opens while the image decodes. Copy & Trash hides the editor immediately, copies the screenshot first, and moves files to Trash in the background. If copying or cleanup fails, the editor returns with your edits.

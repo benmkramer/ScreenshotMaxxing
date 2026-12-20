@@ -3,153 +3,153 @@
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <meta name="description" content="ScreenshotMaxxing is an offline Mac screen capture utility with local-first screenshots, recordings, editing, redaction, and export.">
-    <meta property="og:title" content="ScreenshotMaxxing">
-    <meta property="og:description" content="An offline Mac screen capture utility. No accounts, no subscription, no usage tracking, no cloud sync.">
+    <title>ScreenshotMaxxing | Screenshots and screen recording for Mac</title>
+    <meta name="description" content="Capture, mark up and copy screenshots or record your screen from the Mac menu bar. Free, open source and offline.">
+    <link rel="canonical" href="https://benmkramer.github.io/ScreenshotMaxxing/">
+    <meta property="og:title" content="ScreenshotMaxxing for Mac">
+    <meta property="og:description" content="Screenshots and screen recording from your menu bar. Free, open source and offline.">
     <meta property="og:type" content="website">
     <meta property="og:url" content="https://benmkramer.github.io/ScreenshotMaxxing/">
-    <meta name="twitter:card" content="summary">
-    <title>ScreenshotMaxxing</title>
+    <meta property="og:image" content="https://benmkramer.github.io/ScreenshotMaxxing/assets/share.png">
+    <meta property="og:image:width" content="1200">
+    <meta property="og:image:height" content="630">
+    <meta property="og:image:alt" content="ScreenshotMaxxing editor preview with a launch day annotation on a traffic chart.">
+    <meta name="twitter:card" content="summary_large_image">
+    <meta name="twitter:image" content="https://benmkramer.github.io/ScreenshotMaxxing/assets/share.png">
+    <meta name="twitter:image:alt" content="ScreenshotMaxxing editor preview with a launch day annotation on a traffic chart.">
     <link rel="icon" type="image/png" sizes="16x16" href="assets/favicon-16.png">
     <link rel="icon" type="image/png" sizes="32x32" href="assets/favicon-32.png">
     <link rel="apple-touch-icon" href="assets/apple-touch-icon.png">
     <link rel="stylesheet" href="styles.css">
+    <script src="site.js" defer></script>
   </head>
   <body>
-    <header class="site-header">
-      <a class="brand" href="./" aria-label="ScreenshotMaxxing home">
-        <img class="brand-mark" src="assets/app-icon-128.png" width="28" height="28" alt="" aria-hidden="true">
-        <span>ScreenshotMaxxing</span>
-      </a>
-      <nav class="nav-links" aria-label="Primary">
-        <a href="#privacy">Privacy</a>
+    <a class="skip" href="#main">Skip to content</a>
+    <header class="wrap">
+      <a class="brand" href="#main"><img src="assets/app-icon-128.png" width="40" height="40" alt="">ScreenshotMaxxing</a>
+      <nav aria-label="Primary">
+        <a href="#editor">Editor</a>
         <a href="#features">Features</a>
-        <a href="https://github.com/benmkramer/ScreenshotMaxxing">Source</a>
+        <a href="#privacy">Privacy</a>
+        <a href="https://github.com/benmkramer/ScreenshotMaxxing">GitHub <svg class="icon i-ext" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 18 18 6M7 6h11v11"/></svg></a>
+        <button type="button" class="theme js" aria-label="Toggle dark mode" aria-pressed="false"><svg class="icon i-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20.8 14a9 9 0 0 1-10.7-10.8A9 9 0 1 0 20.8 14Z"/></svg><svg class="icon i-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/></svg></button>
       </nav>
     </header>
-
-    <main>
-      <section class="hero" aria-labelledby="hero-title">
-        <div class="hero-copy">
-          <h1 id="hero-title">Offline screen capture for Mac.</h1>
-          <p class="lede">ScreenshotMaxxing is an offline Mac screen capture utility. Capture screenshots, record videos, redact, annotate, copy, and save without accounts, subscriptions, usage tracking, or cloud sync.</p>
-          <div class="hero-actions" aria-label="Download links">
-            <a id="download-link" class="button primary" href="https://github.com/benmkramer/ScreenshotMaxxing/releases/latest">Download latest DMG</a>
-            <a class="button secondary" href="https://github.com/benmkramer/ScreenshotMaxxing/releases">View releases</a>
+    <main id="main">
+      <section class="hero alpine" aria-labelledby="title">
+        <div class="intro">
+          <h1 id="title">Screenshot. Copy. <span>Done.<svg viewBox="0 0 220 18" aria-hidden="true" fill="currentColor"><path d="M2 13C56 -1 159 -4 214 9C224 12 218 16 212 15C153 6 53 8 5 17C1 18 -3 15 2 13Z"/></svg></span></h1>
+          <p class="lede">Take screenshots and record your screen on Mac.<br> Mark up a shot or copy and trash it in one click.</p>
+          <div class="actions">
+            <a class="button primary" id="download-link" href="https://github.com/benmkramer/ScreenshotMaxxing/releases/latest"><svg class="icon i-apple" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path stroke="none" fill="currentColor" d="M16.94 1.13c.22 1.34-.41 2.91-1.33 4.03-.95 1.13-2.47 2.01-4.06 1.88-.23-1.36.52-3 1.39-3.98.97-1.12 2.62-1.89 4-1.93ZM20.83 8.7c-.37.24-2.85 1.72-2.82 4.81.03 3.7 3.24 4.89 3.39 4.96-.07.2-.54 1.84-1.72 3.55-1 1.42-2.08 2.83-3.69 2.86-1.59.03-2.11-.92-3.92-.92-1.84 0-2.41.89-3.93.95-1.57.06-2.8-1.57-3.81-2.99C2.26 18.97.74 13.54 2.9 9.98 3.96 8.2 5.81 7.12 7.85 7.07c1.53-.03 3.02 1.02 3.96 1.02.94 0 2.79-1.26 4.66-1.08 1.03.05 2.93.39 4.36 1.69Z" transform="translate(1 -0.5) scale(.94)"/></svg>Download for Mac</a>
+            <a class="button secondary" id="brew" href="#homebrew"><svg class="icon i-terminal" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m4 6 6 6-6 6m8 0h8" stroke-width="2.3"/></svg>Homebrew</a>
           </div>
-          <p class="release-line" id="release-summary">Official builds are signed and notarized DMGs published from this repository. Release metadata appears here when available.</p>
+          <p class="fine">Free &amp; open source <span>·</span> macOS 26.2+</p>
         </div>
 
-        <div class="app-preview" aria-label="ScreenshotMaxxing interface preview">
-          <div class="preview-window">
-            <div class="window-chrome" aria-hidden="true">
-              <span></span>
-              <span></span>
-              <span></span>
+        <figure id="editor" aria-labelledby="preview-label">
+          <button type="button" class="window editor" data-zoom aria-haspopup="dialog" aria-label="Enlarge editor preview" disabled>
+            <img width="1584" height="1076" data-view="markup" src="assets/markup-light.webp" fetchpriority="high" alt="The compact editor shows an arrow pointing to a spike in traffic, a Launch day label and a pixelated email address.">
+          </button>
+          <figcaption>
+            <div class="controls">
+              <span id="preview-label" class="preview-label">Next release preview</span>
+              <div class="tools js" role="group" aria-label="Choose an editor screenshot">
+                <button type="button" data-tool="copy" aria-pressed="false"><svg class="icon i-copy" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="8" y="8" width="12" height="13" rx="2.5"/><path d="M15.5 5V4a1 1 0 0 0-1-1H5a2 2 0 0 0-2 2v10a1 1 0 0 0 1 1h1"/></svg>Quick copy</button>
+                <button type="button" data-tool="markup" aria-pressed="true"><svg class="icon i-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20 19.5 4.5M8.5 4.5h11v11" stroke-width="2.4"/></svg>Arrow</button>
+                <button type="button" data-tool="blur" aria-pressed="false"><svg class="icon i-blur" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path fill="currentColor" stroke="none" d="M2 2h5.4v5.4H2zm7.3 0h5.4v5.4H9.3zm7.3 0H22v5.4h-5.4zM2 9.3h5.4v5.4H2zm7.3 0h5.4v5.4H9.3zm7.3 0H22v5.4h-5.4zM2 16.6h5.4V22H2zm7.3 0h5.4V22H9.3zm7.3 0H22V22h-5.4z"/></svg>Blur</button>
+                <button type="button" data-tool="text" aria-pressed="false"><svg class="icon i-type" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.6 8V4.5h16.8V8M12 5v15m-4 0h8" stroke-width="2.25"/></svg>Text</button>
+              </div>
+              <button type="button" class="expand js" aria-label="Enlarge editor preview"><svg class="icon i-expand" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 4H4v4m12-4h4v4M4 16v4h4m8 0h4v-4"/></svg> Expand</button>
             </div>
-            <div class="preview-toolbar">
-              <span>Area Capture</span>
-              <span>Local</span>
-            </div>
-            <div class="preview-canvas">
-              <div class="desktop-sidebar" aria-hidden="true">
-                <span></span>
-                <span></span>
-                <span></span>
-              </div>
-              <div class="desktop-card primary-card" aria-hidden="true">
-                <span></span>
-                <span></span>
-                <span></span>
-              </div>
-              <div class="desktop-card detail-card" aria-hidden="true">
-                <span></span>
-                <span></span>
-              </div>
-              <div class="selection-box" aria-label="Selected area preview">
-                <span class="capture-badge">884 x 496</span>
-                <span class="capture-handle handle-nw"></span>
-                <span class="capture-handle handle-ne"></span>
-                <span class="capture-handle handle-sw"></span>
-                <span class="capture-handle handle-se"></span>
-                <span class="redaction-box"></span>
-              </div>
-            </div>
+            <p id="tip" aria-live="polite">Press A to draw an arrow. Drag either end to point it exactly where you want.</p>
+          </figcaption>
+        </figure>
+      </section>
+
+      <section id="features" class="split wrap">
+        <div class="shortcuts">
+          <h2>Right in your<br> menu bar.</h2>
+          <p>Grab a screenshot with a shortcut, or open Capture Options to pick an area, a window or the whole screen.</p>
+          <ul>
+            <li>
+              <h3>Capture an area <span class="keys" aria-label="Control Shift 4"><kbd>⌃</kbd><kbd>⇧</kbd><kbd>4</kbd></span></h3>
+              <p>Drag to take a shot. Choose Copy &amp; Trash to copy it first, then move the capture files to Trash.</p>
+            </li>
+            <li>
+              <h3>Record your screen <span class="keys" aria-label="Control Shift 5"><kbd>⌃</kbd><kbd>⇧</kbd><kbd>5</kbd></span></h3>
+              <p>Choose Record in Capture Options. Include your mic, system audio, both or neither.</p>
+            </li>
+            <li>
+              <h3>Open History <span class="keys" aria-label="Control Option Command H"><kbd>⌃</kbd><kbd>⌥</kbd><kbd>⌘</kbd><kbd>H</kbd></span></h3>
+              <p>Find a saved screenshot or recording, open it again and pick up where you left off.</p>
+            </li>
+          </ul>
+        </div>
+        <div class="views">
+          <div class="alpine stack">
+            <button type="button" class="window settings" data-zoom aria-haspopup="dialog" aria-label="Enlarge Settings" disabled>
+              <img width="1072" height="1048" loading="lazy" data-view="settings" src="assets/settings-light.webp" alt="Settings shows three shortcuts, the original and edited capture folders, login and mono audio preferences.">
+            </button>
+            <button type="button" class="window record" data-zoom aria-haspopup="dialog" aria-label="Enlarge recording options" disabled>
+              <img width="1152" height="224" loading="lazy" data-view="record" src="assets/record-light.webp" alt="Recording options for area, window and full screen, with microphone and system audio switches.">
+            </button>
+          </div>
+          <p id="settings-caption">Settings and Capture Options in the next release</p>
+        </div>
+      </section>
+
+      <section class="privacy" id="privacy">
+        <div class="wrap">
+          <div><svg class="icon i-lock" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4.5" y="10.5" width="15" height="11" rx="3"/><path d="M7.4 10.5v-4a4.6 4.6 0 0 1 9.2 0v4M12 15v2.5"/></svg><h2>Works offline.</h2></div>
+          <div>
+            <p>ScreenshotMaxxing keeps your captures and history on your Mac. No account, subscription, usage tracking or cloud sync.</p>
+            <a class="text-link" href="https://github.com/benmkramer/ScreenshotMaxxing/blob/main/PRIVACY.md">Read about storage and permissions <svg class="icon i-ext" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 18 18 6M7 6h11v11"/></svg></a>
           </div>
         </div>
       </section>
 
-      <section id="privacy" class="privacy-band" aria-labelledby="privacy-title">
-        <div>
-          <h2 id="privacy-title">No accounts. No subscription. No usage tracking. No cloud sync.</h2>
-          <p>Captures and edits stay local unless you choose to share or export them. The app is built as an offline Mac utility, not a service.</p>
+      <section class="install wrap" id="install">
+        <img width="84" height="84" src="assets/apple-touch-icon.png" loading="lazy" alt="">
+        <h2>Get ScreenshotMaxxing.</h2>
+        <p>For macOS 26.2 or later on Apple silicon and Intel.</p>
+        <div class="actions">
+          <a class="button primary" id="download-link-secondary" href="https://github.com/benmkramer/ScreenshotMaxxing/releases/latest"><svg class="icon i-apple" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path stroke="none" fill="currentColor" d="M16.94 1.13c.22 1.34-.41 2.91-1.33 4.03-.95 1.13-2.47 2.01-4.06 1.88-.23-1.36.52-3 1.39-3.98.97-1.12 2.62-1.89 4-1.93ZM20.83 8.7c-.37.24-2.85 1.72-2.82 4.81.03 3.7 3.24 4.89 3.39 4.96-.07.2-.54 1.84-1.72 3.55-1 1.42-2.08 2.83-3.69 2.86-1.59.03-2.11-.92-3.92-.92-1.84 0-2.41.89-3.93.95-1.57.06-2.8-1.57-3.81-2.99C2.26 18.97.74 13.54 2.9 9.98 3.96 8.2 5.81 7.12 7.85 7.07c1.53-.03 3.02 1.02 3.96 1.02.94 0 2.79-1.26 4.66-1.08 1.03.05 2.93.39 4.36 1.69Z" transform="translate(1 -0.5) scale(.94)"/></svg>Download for Mac</a>
+          <a class="button secondary" id="release-page-link" href="https://github.com/benmkramer/ScreenshotMaxxing/releases/latest">Release notes <svg class="icon i-ext" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 18 18 6M7 6h11v11"/></svg></a>
         </div>
-        <ul class="privacy-list" aria-label="Privacy promises">
-          <li>No sign in</li>
-          <li>No payment flow</li>
-          <li>No telemetry</li>
-          <li>No hosted screenshot library</li>
-        </ul>
-      </section>
-
-      <section id="features" class="features" aria-labelledby="features-title">
-        <div class="section-heading">
-          <h2 id="features-title">Focused capture workflow</h2>
-          <p>Small, local-first tools for the parts of capture work that should stay fast.</p>
-        </div>
-        <div class="feature-grid">
-          <article class="feature">
-            <h3>Menu bar capture</h3>
-            <p>Keep common screenshot and recording actions close without turning capture into a full document workflow.</p>
-          </article>
-          <article class="feature">
-            <h3>Redaction before export</h3>
-            <p>Blur or pixelate sensitive areas so exported pixels do not carry private information forward.</p>
-          </article>
-          <article class="feature">
-            <h3>Local history</h3>
-            <p>Store screenshots and recordings on your Mac with local metadata, instead of sending a library to a hosted account.</p>
-          </article>
-          <article class="feature">
-            <h3>Copy and save</h3>
-            <p>Move edited screenshots into the next app quickly, or save files when you need a durable copy.</p>
-          </article>
-        </div>
-      </section>
-
-      <section class="download-panel" aria-labelledby="download-title">
-        <div class="download-copy">
-          <h2 id="download-title">Download the current release</h2>
-          <p id="release-details">Use the latest GitHub Release for the public DMG. If release metadata is unavailable, the download links fall back to the latest release page.</p>
-          <dl class="release-metadata" aria-label="Latest release metadata">
-            <div>
-              <dt>Version</dt>
-              <dd id="release-version">Latest release</dd>
-            </div>
-            <div>
-              <dt>Published</dt>
-              <dd id="release-date">Available on GitHub Releases</dd>
-            </div>
-            <div>
-              <dt>DMG asset</dt>
-              <dd id="release-asset">Latest release asset</dd>
-            </div>
-            <div id="release-digest-row" hidden>
-              <dt>Digest</dt>
-              <dd class="digest" id="release-digest"></dd>
-            </div>
+        <p class="fine"><span id="release-version">Latest release</span><span class="dot">·</span>Signed and notarized DMG</p>
+        <details id="homebrew" open>
+          <summary>Install with Homebrew <svg class="icon i-down" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></summary>
+          <div class="command">
+            <code>brew install --cask benmkramer/tap/screenshotmaxxing</code>
+            <button type="button" class="js" id="copy-command" aria-label="Copy install command"><svg class="icon i-copy" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="8" y="8" width="12" height="13" rx="2.5"/><path d="M15.5 5V4a1 1 0 0 0-1-1H5a2 2 0 0 0-2 2v10a1 1 0 0 0 1 1h1"/></svg></button>
+          </div>
+          <p role="status" id="status"></p>
+        </details>
+        <details>
+          <summary>Download details <svg class="icon i-down" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></summary>
+          <dl>
+            <div><dt>Version</dt><dd id="release-tag">Latest release on GitHub</dd></div>
+            <div hidden><dt>Published</dt><dd id="release-date"></dd></div>
+            <div hidden><dt>DMG</dt><dd id="release-asset"></dd></div>
+            <div hidden><dt>Digest</dt><dd id="release-digest"></dd></div>
           </dl>
-          <p class="trust-note">Official builds are signed and notarized DMGs published by Ben Kramer from this repository. A checksum can help identify an asset, but macOS code signing and notarization are the install trust path.</p>
-          <p><a id="release-page-link" class="release-page-link" href="https://github.com/benmkramer/ScreenshotMaxxing/releases/latest">Open GitHub Release</a></p>
-        </div>
-        <a id="download-link-secondary" class="button primary" href="https://github.com/benmkramer/ScreenshotMaxxing/releases/latest">Download latest DMG</a>
+          <p>Ben Kramer publishes signed and notarized builds on GitHub. Homebrew installs the same official DMG.<span id="preview-note"> The screenshots above preview the next release.</span></p>
+        </details>
       </section>
     </main>
-
-    <footer class="site-footer">
-      <p><a href="https://github.com/benmkramer/ScreenshotMaxxing">GitHub</a> / <a href="https://github.com/benmkramer/ScreenshotMaxxing/releases">Releases</a></p>
+    <footer class="wrap">
+      <a class="brand" href="#main"><img src="assets/app-icon-128.png" width="40" height="40" alt="">ScreenshotMaxxing</a>
+      <nav aria-label="Footer">
+        <a href="https://github.com/benmkramer/ScreenshotMaxxing">GitHub</a>
+        <a href="https://github.com/benmkramer/ScreenshotMaxxing/releases">Releases</a>
+        <a href="https://github.com/benmkramer/ScreenshotMaxxing/blob/main/PRIVACY.md">Privacy</a>
+        <a href="https://github.com/benmkramer/ScreenshotMaxxing/blob/main/LICENSE">License</a>
+      </nav>
     </footer>
-
-    <script src="site.js" defer></script>
+    <dialog aria-label="Enlarged screenshot" id="viewer">
+      <form method="dialog"><button aria-label="Close" autofocus><svg class="icon i-x" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l12 12M6 18 18 6"/></svg></button></form>
+      <div class="enlarged" tabindex="0" role="region" aria-label="Screenshot"></div>
+    </dialog>
   </body>
 </html>

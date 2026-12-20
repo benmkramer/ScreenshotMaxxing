@@ -12,7 +12,7 @@ struct ScreenshotEditorView: View {
     private let capture: Capture?
     private let imageLoad: Task<ScreenshotImage, Error>
     private let copyAndTrashAction: ([Annotation], @escaping (String) -> Void) -> Void
-    @State private var image: NSImage?
+    @State private var image: ScreenshotPreviewImage?
     @State private var loadFailed = false
     private let editorSettingsStore: EditorSettingsStore
     private let savedFilePresenter: SavedFilePresenter
@@ -25,8 +25,9 @@ struct ScreenshotEditorView: View {
     @State private var draftTextRect: CGRect?
     @State private var zoomScale: CGFloat = 1
     @State private var magnificationGestureBaseZoomScale: CGFloat?
-    @State private var editingTextAnnotationID: UUID?
     @State private var statusMessage: String?
+    @State private var canRetryCopyAndTrash = false
+    @State private var isClosing = false
     private static let successfulActionCloseDelay: TimeInterval = 0.6
     private static let minimumZoomScale: CGFloat = 0.5
     private static let maximumZoomScale: CGFloat = 8
@@ -60,59 +61,15 @@ struct ScreenshotEditorView: View {
                 unavailableImageView
             } else {
                 VStack(spacing: 0) {
-                    EditorToolbar(
-                        selectedTool: $editorState.selectedTool,
-                        selectedStrokeColor: Binding(
-                            get: { editorState.selectedStrokeColor },
-                            set: {
-                                editorState.updateSelectedStrokeColor($0)
-                                persistStrokeToolSettings()
-                            }
-                        ),
-                        selectedStrokeLineWidth: Binding(
-                            get: { editorState.selectedStrokeLineWidth },
-                            set: {
-                                editorState.updateSelectedStrokeLineWidth($0)
-                                persistStrokeToolSettings()
-                            }
-                        ),
-                        selectedBlurRadius: Binding(
-                            get: { editorState.selectedBlurRadius },
-                            set: { editorState.updateSelectedBlurRadius($0) }
-                        ),
-                        showsStrokeControls: editorState.selectedTool.showsStrokeControls
-                            || editorState.selectedAnnotationUsesStrokeStyle,
-                        showsBlurControls: editorState.selectedTool == .blur
-                            || editorState.selectedAnnotationUsesBlurStyle,
-                        showsTextControls: editorState.selectedTool == .text
-                            || editorState.selectedAnnotationUsesTextContent,
-                        showsRectangleControls: editorState.selectedTool == .rectangle
-                            || editorState.selectedAnnotationUsesRectangleStyle,
-                        selectedAnnotationID: editorState.selectedAnnotationID,
-                        selectedRectangleColor: Binding(
-                            get: { editorState.selectedRectangleColor },
-                            set: { editorState.updateSelectedRectangleColor($0) }
-                        ),
-                        selectedRectangleLineWidth: Binding(
-                            get: { editorState.selectedRectangleLineWidth },
-                            set: { editorState.updateSelectedRectangleLineWidth($0) }
-                        ),
-                        selectedTextColor: Binding(
-                            get: { editorState.selectedTextColor },
-                            set: { editorState.updateSelectedTextColor($0) }
-                        ),
-                        selectedTextFontSize: Binding(
-                            get: { editorState.selectedTextFontSize },
-                            set: { editorState.updateSelectedTextFontSize($0) }
-                        ),
-                        statusMessage: statusMessage,
-                        deleteAction: removeSelectedAnnotation,
-                        copyAction: copyEditedImage,
-                        copyAndDeleteAction: copyEditedImageAndDeleteCapture,
-                        saveAction: saveEditedImage
-                    )
-                    .disabled(image == nil)
-                    Divider()
+                    if let tool = editorState.settingsTool {
+                        EditorToolOptions(
+                            tool: tool,
+                            state: $editorState,
+                            isEditingText: editorState.editingTextID != nil,
+                            remove: removeSelectedAnnotation
+                        )
+                        Divider()
+                    }
                     if let image {
                         ScreenshotImageCanvas(
                             image: image,
@@ -122,7 +79,6 @@ struct ScreenshotEditorView: View {
                             draftArrow: $draftArrow,
                             draftRectangleRect: $draftRectangleRect,
                             draftTextRect: $draftTextRect,
-                            editingTextAnnotationID: $editingTextAnnotationID,
                             zoomScale: zoomScale,
                             scrollZoomAction: zoomByScroll
                         )
@@ -136,15 +92,28 @@ struct ScreenshotEditorView: View {
                         ProgressView("Loading screenshot…")
                             .frame(maxWidth: .infinity, maxHeight: .infinity)
                     }
+
+                    if let statusMessage {
+                        Divider()
+                        statusBar(statusMessage)
+                    }
                 }
             }
+        }
+        .toolbar {
+            ScreenshotEditorToolbar(
+                selectedTool: editorState.selectedTool, isReady: image != nil && !isClosing,
+                isEditingText: editorState.editingTextID != nil, canUndo: editorState.canUndo,
+                select: selectTool, undo: undoLastAnnotation, copy: copyEditedImage, save: saveEditedImage,
+                copyAndTrash: copyEditedImageAndDeleteCapture
+            )
         }
         .task {
             guard image == nil else { return }
             do {
                 let source = try await imageLoad.value
                 guard !Task.isCancelled else { return }
-                image = NSImage(cgImage: source.pixels, size: .zero)
+                image = ScreenshotPreviewImage(pixels: source.pixels)
             } catch {
                 loadFailed = true
             }
@@ -153,29 +122,42 @@ struct ScreenshotEditorView: View {
         .background(Color(nsColor: .windowBackgroundColor))
         .overlay(alignment: .topLeading) {
             Group {
-                undoCommandButton
                 zoomOutCommandButton
                 resetZoomCommandButton
                 zoomInCommandButton
             }
         }
-        .onChange(of: editorState.selectedTool) { _, selectedTool in
-            guard selectedTool != .text, editingTextAnnotationID != nil else {
-                return
-            }
-
-            editingTextAnnotationID = nil
-            editorState.selectAnnotation(id: nil)
+        .onChange(of: editorState.strokeToolSettings) { _, _ in
+            persistStrokeToolSettings()
         }
     }
 
-    private var undoCommandButton: some View {
-        Button("Undo Annotation", action: undoLastAnnotation)
-            .keyboardShortcut("z", modifiers: .command)
-            .disabled(editorState.annotations.isEmpty)
-            .frame(width: 0, height: 0)
-            .opacity(0)
-            .accessibilityHidden(true)
+    private func selectTool(_ tool: EditorTool) {
+        editorState.selectTool(tool)
+    }
+
+    private func statusBar(_ message: String) -> some View {
+        HStack(spacing: 10) {
+            Image(systemName: isClosing ? "checkmark.circle" : "exclamationmark.triangle")
+                .foregroundStyle(isClosing ? Color.green : .orange)
+            Text(message).fixedSize(horizontal: false, vertical: true)
+            Spacer()
+            if canRetryCopyAndTrash {
+                Button("Copy & Trash Again", action: copyEditedImageAndDeleteCapture)
+            }
+            if !isClosing {
+                Button {
+                    statusMessage = nil
+                    canRetryCopyAndTrash = false
+                } label: {
+                    Image(systemName: "xmark")
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Dismiss message")
+            }
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 9)
     }
 
     private var zoomOutCommandButton: some View {
@@ -258,10 +240,11 @@ struct ScreenshotEditorView: View {
     }
 
     private func copyEditedImage() {
+        canRetryCopyAndTrash = false
         do {
             let pngData = try ImageRenderer().renderPNG(
                 imageURL: imageURL,
-                annotations: editorState.annotations
+                annotations: editorState.exportAnnotations
             )
             _ = try saveEditedPNG(pngData)
 
@@ -277,16 +260,20 @@ struct ScreenshotEditorView: View {
     }
 
     private func copyEditedImageAndDeleteCapture() {
-        copyAndTrashAction(editorState.annotations) { message in
+        canRetryCopyAndTrash = false
+        statusMessage = nil
+        copyAndTrashAction(editorState.exportAnnotations) { message in
+            canRetryCopyAndTrash = true
             statusMessage = message
         }
     }
 
     private func saveEditedImage() {
+        canRetryCopyAndTrash = false
         do {
             let pngData = try ImageRenderer().renderPNG(
                 imageURL: imageURL,
-                annotations: editorState.annotations
+                annotations: editorState.exportAnnotations
             )
             let editedFileURL = try saveEditedPNG(pngData)
             savedFilePresenter.revealInFinder(editedFileURL)
@@ -311,6 +298,7 @@ struct ScreenshotEditorView: View {
     }
 
     private func closeAfterShowingSuccess() {
+        isClosing = true
         let closeAction = closeAction
 
         DispatchQueue.main.asyncAfter(deadline: .now() + Self.successfulActionCloseDelay) {
@@ -319,21 +307,11 @@ struct ScreenshotEditorView: View {
     }
 
     private func removeSelectedAnnotation() {
-        if editingTextAnnotationID == editorState.selectedAnnotationID {
-            editingTextAnnotationID = nil
-        }
-
         editorState.removeSelectedAnnotation()
     }
 
     private func undoLastAnnotation() {
         editorState.undoLastAnnotation()
-
-        if let editingTextAnnotationID,
-            editorState.annotation(id: editingTextAnnotationID) == nil
-        {
-            self.editingTextAnnotationID = nil
-        }
     }
 
     private func zoomOut() {
@@ -372,19 +350,38 @@ struct ScreenshotEditorView: View {
     }
 }
 
+struct ScreenshotPreviewImage {
+    let displayImage: NSImage
+    let pixelSize: CGSize
+
+    init(pixels: CGImage) {
+        // AppKit can add higher-resolution display representations. Edits use the source PNG's pixels.
+        pixelSize = CGSize(width: pixels.width, height: pixels.height)
+        displayImage = NSImage(cgImage: pixels, size: pixelSize)
+    }
+}
+
 struct ScreenshotImageCanvas: View {
-    let image: NSImage
+    let image: ScreenshotPreviewImage
     @Binding var editorState: ScreenshotEditorState
     @Binding var draftBlurRect: CGRect?
     @Binding var draftStroke: AnnotationStroke?
     @Binding var draftArrow: AnnotationArrow?
     @Binding var draftRectangleRect: CGRect?
     @Binding var draftTextRect: CGRect?
-    @Binding var editingTextAnnotationID: UUID?
     let zoomScale: CGFloat
     let scrollZoomAction: (CGFloat) -> Void
     @Environment(\.displayScale) private var displayScale
+    @Environment(\.colorScheme) private var colorScheme
+
+    private var canvasBackground: Color {
+        colorScheme == .dark
+            ? Color(red: 0.10, green: 0.106, blue: 0.12)
+            : Color(red: 0.914, green: 0.918, blue: 0.932)
+    }
+
     @State private var activeAnnotationDrag: AnnotationDrag?
+    @State private var textDoesNotFit = false
     @State private var pendingSingleTapWorkItem: DispatchWorkItem?
     @State private var suppressSingleTapUntil: Date = .distantPast
 
@@ -394,40 +391,46 @@ struct ScreenshotImageCanvas: View {
                 imageSize: image.pixelSize,
                 containerSize: proxy.size,
                 displayScale: displayScale,
-                zoomScale: zoomScale
+                zoomScale: zoomScale,
+                previewInset: 20
             )
             let draftPreviewBlurRadius = geometry.viewDistance(forImageDistance: editorState.selectedBlurRadius)
 
             ScrollView([.horizontal, .vertical]) {
                 ZStack(alignment: .topLeading) {
-                    Color(nsColor: .underPageBackgroundColor)
+                    canvasBackground
 
-                    Image(nsImage: image)
+                    Image(nsImage: image.displayImage)
                         .resizable()
                         .interpolation(.high)
                         .frame(width: geometry.imageRect.width, height: geometry.imageRect.height)
+                        .overlay { Rectangle().strokeBorder(Color.primary.opacity(0.12), lineWidth: 0.5) }
+                        .shadow(color: .black.opacity(0.12), radius: 6, y: 3)
                         .position(x: geometry.imageRect.midX, y: geometry.imageRect.midY)
                         .accessibilityLabel("Screenshot")
 
                     ForEach(editorState.annotations) { annotation in
                         AnnotationPreviewOverlay(
                             annotation: annotation,
-                            image: image,
+                            image: image.displayImage,
                             imageFrame: geometry.imageRect,
                             containerSize: geometry.contentSize,
                             geometry: geometry,
                             isSelected: annotation.id == editorState.selectedAnnotationID,
-                            isEditingText: annotation.id == editingTextAnnotationID,
-                            textContent: Binding(
-                                get: { editorState.textContent(id: annotation.id) ?? AnnotationText.defaultText },
-                                set: { editorState.updateText(id: annotation.id, $0) }
-                            )
+                            usesArrowEndpoints: editorState.selectedTool == .arrow,
+                            isEditingText: annotation.id == editorState.editingTextID,
+                            updateText: { content in
+                                let accepted = editorState.updateText(id: annotation.id, content)
+                                textDoesNotFit = !accepted
+                                return accepted
+                            },
+                            finishText: { editorState.finishTextEditing() }
                         )
                     }
 
                     if let draftBlurRect {
                         BlurPreviewOverlay(
-                            image: image,
+                            image: image.displayImage,
                             imageFrame: geometry.imageRect,
                             containerSize: geometry.contentSize,
                             rect: geometry.viewRect(forImageRect: draftBlurRect),
@@ -453,7 +456,7 @@ struct ScreenshotImageCanvas: View {
                             geometry: geometry,
                             selectionRect: geometry.viewRect(forImageRect: draftArrow.visibleBounds),
                             isSelected: false,
-                            isDraft: true
+                            usesArrowEndpoints: true
                         )
                     }
 
@@ -467,19 +470,12 @@ struct ScreenshotImageCanvas: View {
                     }
 
                     if let draftTextRect {
-                        TextPreviewOverlay(
-                            text: AnnotationText(
-                                content: AnnotationText.defaultText,
-                                color: editorState.textToolSettings.color,
-                                fontSize: editorState.textToolSettings.fontSize
-                            ),
-                            textContent: .constant(AnnotationText.defaultText),
-                            rect: geometry.viewRect(forImageRect: draftTextRect),
-                            geometry: geometry,
-                            isSelected: false,
-                            isEditing: false,
-                            isDraft: true
-                        )
+                        let draft = geometry.viewRect(forImageRect: draftTextRect)
+                        Rectangle()
+                            .strokeBorder(Color.accentColor, style: StrokeStyle(lineWidth: 1.5, dash: [6, 4]))
+                            .frame(width: draft.width, height: max(34, draft.height))
+                            .offset(x: draft.minX, y: draft.minY)
+                            .allowsHitTesting(false)
                     }
                 }
                 .frame(width: geometry.contentSize.width, height: geometry.contentSize.height)
@@ -488,23 +484,51 @@ struct ScreenshotImageCanvas: View {
                 .simultaneousGesture(selectTapGesture(geometry: geometry))
                 .simultaneousGesture(textEditDoubleTapGesture(geometry: geometry))
             }
-            .background(Color(nsColor: .underPageBackgroundColor))
+            .background(canvasBackground)
             .background(CanvasScrollZoomView(scrollZoomAction: scrollZoomAction))
+            .overlay(alignment: .bottom) {
+                if textDoesNotFit {
+                    Text("Text won’t fit. Widen the box or reduce the size.")
+                        .font(.callout)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 6)
+                        .background(.regularMaterial, in: Capsule())
+                        .padding(.bottom, 8)
+                        .allowsHitTesting(false)
+                }
+            }
+            .onChange(of: editorState.editingTextID) { textDoesNotFit = false }
+            .onChange(of: editorState.selectedTextFontSize) { textDoesNotFit = false }
+            .onChange(of: geometry, initial: true) { _, geometry in
+                editorState.configureTextLayout(geometry)
+            }
+            .onChange(of: editorState.selectedTool) {
+                pendingSingleTapWorkItem?.cancel()
+                pendingSingleTapWorkItem = nil
+            }
         }
     }
 
     private func canvasDragGesture(geometry: ImageCanvasGeometry) -> some Gesture {
         DragGesture(minimumDistance: 1, coordinateSpace: .local)
             .onChanged { value in
+                if activeAnnotationDrag == nil, isInsideEditor(value.startLocation, geometry: geometry) { return }
                 if activeAnnotationDrag == nil,
                     let activeDrag = annotationDrag(startingAt: value.startLocation, geometry: geometry)
                 {
+                    let mark = activeDrag.originalAnnotation
+                    if case .text(let text) = mark.type, text.isBlank, mark.id == editorState.editingTextID {
+                        // An empty label is still a draft. Its handles must work before the first keystroke.
+                        textDoesNotFit = false
+                    } else {
+                        editorState.finishTextEditing()
+                    }
                     activeAnnotationDrag = activeDrag
-                    editorState.selectAnnotation(id: activeDrag.annotationID)
+                    editorState.setContinuousEditing(true)
+                    editorState.selectAnnotation(id: activeDrag.originalAnnotation.id)
                 }
 
                 if let activeAnnotationDrag {
-                    editingTextAnnotationID = nil
                     let translation = geometry.imageTranslation(
                         fromViewStart: value.startLocation,
                         toViewEnd: value.location
@@ -554,10 +578,7 @@ struct ScreenshotImageCanvas: View {
                     draftStroke = nil
                     draftArrow = nil
                     draftRectangleRect = nil
-                    draftTextRect = geometry.imageRect(
-                        fromViewStart: value.startLocation,
-                        toViewEnd: value.location
-                    )
+                    draftTextRect = textDragRect(value, geometry: geometry)
                 case .select:
                     draftBlurRect = nil
                     draftStroke = nil
@@ -577,8 +598,10 @@ struct ScreenshotImageCanvas: View {
                 }
 
                 guard activeAnnotationDrag == nil else {
+                    editorState.setContinuousEditing(false)
                     return
                 }
+                if isInsideEditor(value.startLocation, geometry: geometry) { return }
 
                 if editorState.selectedTool == .blur,
                     let imageRect = geometry.imageRect(
@@ -591,7 +614,7 @@ struct ScreenshotImageCanvas: View {
                 }
 
                 if editorState.selectedTool == .arrow {
-                    let arrowStyle = editorState.strokeStyle(for: .pen)
+                    let arrowStyle = editorState.strokeToolSettings.arrow
                     let arrowPoints = arrowPoints(from: value, geometry: geometry)
                     if let startPoint = arrowPoints.first,
                         let endPoint = arrowPoints.last
@@ -616,13 +639,9 @@ struct ScreenshotImageCanvas: View {
                     return
                 }
 
-                if editorState.selectedTool == .text,
-                    let imageRect = geometry.imageRect(
-                        fromViewStart: value.startLocation,
-                        toViewEnd: value.location
-                    )
-                {
-                    editingTextAnnotationID = editorState.addText(rect: imageRect)?.id
+                if editorState.selectedTool == .text, let rect = textDragRect(value, geometry: geometry) {
+                    let fixedWidth = geometry.viewDistance(forImageDistance: rect.width) > 12 ? rect.width : nil
+                    editorState.addText(at: rect.origin, wrappingAt: fixedWidth)
                     return
                 }
 
@@ -639,6 +658,18 @@ struct ScreenshotImageCanvas: View {
                     lineWidth: strokeStyle.lineWidth
                 )
             }
+    }
+
+    private func textDragRect(_ value: DragGesture.Value, geometry: ImageCanvasGeometry) -> CGRect? {
+        // Horizontal drags still set the line width. Height always follows the text.
+        var end = value.location
+        if end.y == value.startLocation.y { end.y += 1 }
+        return geometry.imageRect(fromViewStart: value.startLocation, toViewEnd: end)
+    }
+
+    private func isInsideEditor(_ point: CGPoint, geometry: ImageCanvasGeometry) -> Bool {
+        guard let id = editorState.editingTextID, let mark = editorState.annotation(id: id) else { return false }
+        return geometry.viewRect(forImageRect: mark.rect).contains(point)
     }
 
     private func updateDraftStroke(with value: DragGesture.Value, geometry: ImageCanvasGeometry) {
@@ -677,7 +708,7 @@ struct ScreenshotImageCanvas: View {
             return
         }
 
-        let arrowStyle = editorState.strokeStyle(for: .pen)
+        let arrowStyle = editorState.strokeToolSettings.arrow
         draftArrow = AnnotationArrow(
             startPoint: startPoint,
             endPoint: endPoint,
@@ -714,6 +745,10 @@ struct ScreenshotImageCanvas: View {
                 }
 
                 pendingSingleTapWorkItem?.cancel()
+                if editorState.selectedTool == .text {
+                    handleSelectTap(at: value.location, geometry: geometry)
+                    return
+                }
                 let workItem = DispatchWorkItem {
                     handleSelectTap(at: value.location, geometry: geometry)
                 }
@@ -732,68 +767,32 @@ struct ScreenshotImageCanvas: View {
                 guard let imagePoint = geometry.imagePoint(forViewPoint: value.location),
                     let annotationID = editorState.annotationID(containing: imagePoint),
                     case .text = editorState.annotation(id: annotationID)?.type
-                else {
-                    editingTextAnnotationID = nil
-                    return
-                }
-
-                editorState.selectAnnotation(id: annotationID)
-                editingTextAnnotationID = annotationID
+                else { return }
+                editorState.beginTextEditing(id: annotationID)
             }
     }
 
     private func handleSelectTap(at viewPoint: CGPoint, geometry: ImageCanvasGeometry) {
         pendingSingleTapWorkItem = nil
-        guard Date() >= suppressSingleTapUntil else {
-            return
-        }
-
-        if resizeHandle(at: viewPoint, geometry: geometry) != nil {
-            return
-        }
-
-        guard let imagePoint = geometry.imagePoint(forViewPoint: viewPoint) else {
-            editorState.selectAnnotation(id: nil)
-            editingTextAnnotationID = nil
-            return
-        }
-
-        if editingTextAnnotationID != nil {
-            editorState.selectAnnotation(containing: imagePoint)
-            editingTextAnnotationID = nil
-            return
-        }
-
-        if editorState.selectedTool == .text,
-            editorState.annotationID(containing: imagePoint) == nil
-        {
-            let textAnnotation = editorState.addText(
-                rect: ScreenshotEditorState.textRect(
-                    startingAt: imagePoint,
-                    within: image.pixelSize
-                )
-            )
-            editingTextAnnotationID = textAnnotation?.id
-            return
-        }
-
-        let selectedAnnotationID = editorState.selectAnnotation(containing: imagePoint)
-        if selectedAnnotationID != editingTextAnnotationID {
-            editingTextAnnotationID = nil
+        guard Date() >= suppressSingleTapUntil, !isInsideEditor(viewPoint, geometry: geometry),
+            handleDrag(at: viewPoint, geometry: geometry) == nil
+        else { return }
+        let point = geometry.imagePoint(forViewPoint: viewPoint)
+        let hit = point.flatMap { editorState.annotationID(containing: $0) }
+        if editorState.selectedTool == .text, let hit, editorState.textContent(id: hit) != nil {
+            editorState.beginTextEditing(id: hit)
+        } else if editorState.editingTextID != nil {
+            editorState.finishTextEditing()
+            editorState.selectAnnotation(id: hit)
+        } else if editorState.selectedTool == .text, let point, hit == nil {
+            editorState.addText(at: point)
+        } else {
+            editorState.selectAnnotation(id: hit)
         }
     }
 
     private func annotationDrag(startingAt startLocation: CGPoint, geometry: ImageCanvasGeometry) -> AnnotationDrag? {
-        if let selectedAnnotationID = editorState.selectedAnnotationID,
-            let annotation = editorState.annotation(id: selectedAnnotationID),
-            let resizeHandle = resizeHandle(at: startLocation, geometry: geometry)
-        {
-            return AnnotationDrag(
-                annotationID: selectedAnnotationID,
-                originalAnnotation: annotation,
-                resizeHandle: resizeHandle
-            )
-        }
+        if let drag = handleDrag(at: startLocation, geometry: geometry) { return drag }
 
         guard let startImagePoint = geometry.imagePoint(forViewPoint: startLocation),
             let annotationID = editorState.annotationID(containing: startImagePoint),
@@ -802,36 +801,62 @@ struct ScreenshotImageCanvas: View {
             return nil
         }
 
-        return AnnotationDrag(annotationID: annotationID, originalAnnotation: annotation)
+        return AnnotationDrag(originalAnnotation: annotation, action: .move)
     }
 
-    private func resizeHandle(at viewPoint: CGPoint, geometry: ImageCanvasGeometry) -> AnnotationResizeHandle? {
+    private func handleDrag(at viewPoint: CGPoint, geometry: ImageCanvasGeometry) -> AnnotationDrag? {
         guard let selectedAnnotationID = editorState.selectedAnnotationID,
             let annotation = editorState.annotation(id: selectedAnnotationID)
         else {
             return nil
         }
 
-        let viewRect = geometry.viewRect(forImageRect: annotation.rect)
+        if editorState.selectedTool == .arrow, case .arrow(let arrow) = annotation.type {
+            func distance(_ endpoint: ArrowEndpoint) -> CGFloat {
+                let point = geometry.viewPoint(forImagePoint: endpoint.point(on: arrow))
+                return hypot(point.x - viewPoint.x, point.y - viewPoint.y)
+            }
+            let endpoint: ArrowEndpoint = distance(.start) < distance(.end) ? .start : .end
+            guard distance(endpoint) <= EditorCanvasMetrics.resizeHandleHitSize / 2 else { return nil }
+            return AnnotationDrag(originalAnnotation: annotation, action: .aim(endpoint))
+        }
 
-        return AnnotationResizeHandle.allCases.first { handle in
+        let viewRect = geometry.viewRect(forImageRect: annotation.rect)
+        if case .text = annotation.type {
+            let frame = viewRect.insetBy(dx: -8, dy: -5)
+            if let handle = AnnotationResizeHandle.textHandles.first(where: {
+                $0.hitRect(in: frame).contains(viewPoint)
+            }) {
+                return AnnotationDrag(originalAnnotation: annotation, action: .resize(handle))
+            }
+            if frame.contains(viewPoint), !viewRect.contains(viewPoint) {
+                return AnnotationDrag(originalAnnotation: annotation, action: .move)
+            }
+            return nil
+        }
+        let handle = AnnotationResizeHandle.allCases.first { handle in
             handle.hitRect(in: viewRect).contains(viewPoint)
         }
+        return handle.map { AnnotationDrag(originalAnnotation: annotation, action: .resize($0)) }
     }
 
     private func updateActiveAnnotationDrag(_ annotationDrag: AnnotationDrag, by translation: CGSize) {
-        if let resizeHandle = annotationDrag.resizeHandle {
+        let original = annotationDrag.originalAnnotation
+        switch annotationDrag.action {
+        case .aim(let endpoint):
+            editorState.moveArrowEndpoint(endpoint, from: original, by: translation, within: image.pixelSize)
+        case .resize(let resizeHandle):
             editorState.resizeAnnotation(
-                id: annotationDrag.annotationID,
-                from: annotationDrag.originalAnnotation,
+                id: original.id,
+                from: original,
                 handle: resizeHandle,
                 by: translation,
                 within: image.pixelSize
             )
-        } else {
+        case .move:
             editorState.moveAnnotation(
-                id: annotationDrag.annotationID,
-                from: annotationDrag.originalAnnotation,
+                id: original.id,
+                from: original,
                 by: translation,
                 within: image.pixelSize
             )
@@ -840,9 +865,13 @@ struct ScreenshotImageCanvas: View {
 }
 
 private struct AnnotationDrag: Equatable {
-    let annotationID: UUID
+    enum Action: Equatable {
+        case move
+        case resize(AnnotationResizeHandle)
+        case aim(ArrowEndpoint)
+    }
     let originalAnnotation: Annotation
-    var resizeHandle: AnnotationResizeHandle? = nil
+    let action: Action
 }
 
 private struct CanvasScrollZoomView: NSViewRepresentable {
@@ -950,8 +979,10 @@ private struct AnnotationPreviewOverlay: View {
     let containerSize: CGSize
     let geometry: ImageCanvasGeometry
     let isSelected: Bool
+    let usesArrowEndpoints: Bool
     let isEditingText: Bool
-    @Binding var textContent: String
+    let updateText: (String) -> Bool
+    let finishText: () -> Void
 
     var body: some View {
         switch annotation.type {
@@ -979,7 +1010,7 @@ private struct AnnotationPreviewOverlay: View {
                 geometry: geometry,
                 selectionRect: geometry.viewRect(forImageRect: annotation.rect),
                 isSelected: isSelected,
-                isDraft: false
+                usesArrowEndpoints: usesArrowEndpoints
             )
         case .rectangle(let rectangle):
             RectanglePreviewOverlay(
@@ -989,15 +1020,32 @@ private struct AnnotationPreviewOverlay: View {
                 isDraft: false
             )
         case .text(let text):
-            TextPreviewOverlay(
-                text: text,
-                textContent: $textContent,
-                rect: geometry.viewRect(forImageRect: annotation.rect),
-                geometry: geometry,
-                isSelected: isSelected,
-                isEditing: isEditingText,
-                isDraft: false
+            let rect = geometry.viewRect(forImageRect: annotation.rect)
+            AnnotationTextView(
+                text: text, sourceSize: annotation.rect.size, editing: isEditingText,
+                update: updateText, finish: finishText
             )
+            .frame(width: rect.width, height: rect.height)
+            .offset(x: rect.minX, y: rect.minY)
+            .allowsHitTesting(isEditingText)
+
+            if isSelected {
+                let frame = rect.insetBy(dx: -8, dy: -5)
+                Rectangle()
+                    .stroke(Color.accentColor, lineWidth: 1.5)
+                    .frame(width: frame.width, height: frame.height)
+                    .offset(x: frame.minX, y: frame.minY)
+                    .allowsHitTesting(false)
+                ForEach(AnnotationResizeHandle.textHandles, id: \.self) { handle in
+                    let side = handle == .left || handle == .right
+                    Capsule()
+                        .fill(.white)
+                        .stroke(Color.accentColor, lineWidth: 1.5)
+                        .frame(width: side ? 5 : 8, height: side ? 12 : 8)
+                        .position(handle.viewPosition(in: frame))
+                        .allowsHitTesting(false)
+                }
+            }
         }
     }
 }
@@ -1039,73 +1087,12 @@ private struct RectanglePreviewOverlay: View {
     }
 }
 
-private struct TextPreviewOverlay: View {
-    let text: AnnotationText
-    @Binding var textContent: String
-    let rect: CGRect
-    let geometry: ImageCanvasGeometry
-    let isSelected: Bool
-    let isEditing: Bool
-    let isDraft: Bool
-    @FocusState private var isTextEditorFocused: Bool
-
-    var body: some View {
-        let fontSize = max(geometry.viewDistance(forImageDistance: text.fontSize), AnnotationText.minimumFontSize)
-
-        ZStack(alignment: .topLeading) {
-            if isEditing {
-                TextEditor(text: $textContent)
-                    .font(.system(size: fontSize, weight: .semibold))
-                    .foregroundStyle(Color(annotationColor: text.color))
-                    .tint(Color(annotationColor: text.color))
-                    .scrollContentBackground(.hidden)
-                    .background(Color.clear)
-                    .focused($isTextEditorFocused)
-                    .frame(width: rect.width, height: rect.height, alignment: .topLeading)
-                    .offset(x: rect.minX, y: rect.minY)
-                    .onAppear {
-                        DispatchQueue.main.async {
-                            isTextEditorFocused = true
-                        }
-                    }
-            } else {
-                Text(text.content)
-                    .font(.system(size: fontSize, weight: .semibold))
-                    .foregroundStyle(Color(annotationColor: text.color))
-                    .lineLimit(nil)
-                    .multilineTextAlignment(.leading)
-                    .frame(width: rect.width, height: rect.height, alignment: .topLeading)
-                    .clipped()
-                    .offset(x: rect.minX, y: rect.minY)
-            }
-
-            if isSelected || isDraft {
-                Rectangle()
-                    .strokeBorder(
-                        Color.accentColor,
-                        style: StrokeStyle(lineWidth: 2, dash: isDraft ? [6, 4] : [])
-                    )
-                    .frame(width: rect.width, height: rect.height)
-                    .offset(x: rect.minX, y: rect.minY)
-            }
-
-            if isSelected && !isDraft && !isEditing {
-                ForEach(AnnotationResizeHandle.allCases, id: \.self) { handle in
-                    ResizeHandleView()
-                        .position(handle.viewPosition(in: rect))
-                }
-            }
-        }
-        .allowsHitTesting(isEditing)
-    }
-}
-
 private struct ArrowPreviewOverlay: View {
     let arrow: AnnotationArrow
     let geometry: ImageCanvasGeometry
     let selectionRect: CGRect
     let isSelected: Bool
-    let isDraft: Bool
+    let usesArrowEndpoints: Bool
 
     var body: some View {
         let lineWidth = max(geometry.viewDistance(forImageDistance: Double(arrow.lineWidth)), 1)
@@ -1123,18 +1110,23 @@ private struct ArrowPreviewOverlay: View {
             style: StrokeStyle(lineWidth: lineWidth, lineCap: .round, lineJoin: .round)
         )
         .overlay(alignment: .topLeading) {
-            if isSelected || isDraft {
+            if isSelected && !usesArrowEndpoints {
                 Rectangle()
-                    .strokeBorder(
-                        Color.accentColor,
-                        style: StrokeStyle(lineWidth: 2, dash: isDraft ? [6, 4] : [])
-                    )
+                    .strokeBorder(Color.accentColor, lineWidth: 2)
                     .frame(width: selectionRect.width, height: selectionRect.height)
                     .offset(x: selectionRect.minX, y: selectionRect.minY)
             }
         }
         .overlay(alignment: .topLeading) {
-            if isSelected && !isDraft {
+            if isSelected && usesArrowEndpoints {
+                ForEach(ArrowEndpoint.allCases, id: \.self) { endpoint in
+                    Circle()
+                        .fill(.white)
+                        .overlay { Circle().strokeBorder(Color.accentColor, lineWidth: 1.5) }
+                        .frame(width: 8, height: 8)
+                        .position(geometry.viewPoint(forImagePoint: endpoint.point(on: arrow)))
+                }
+            } else if isSelected {
                 ForEach(AnnotationResizeHandle.allCases, id: \.self) { handle in
                     ResizeHandleView()
                         .position(handle.viewPosition(in: selectionRect))
@@ -1359,394 +1351,13 @@ private struct ResizeHandleView: View {
     }
 }
 
-private struct EditorToolbar: View {
-    @Binding var selectedTool: EditorTool
-    @Binding var selectedStrokeColor: AnnotationColor
-    @Binding var selectedStrokeLineWidth: CGFloat
-    @Binding var selectedBlurRadius: Double
-    let showsStrokeControls: Bool
-    let showsBlurControls: Bool
-    let showsTextControls: Bool
-    let showsRectangleControls: Bool
-    let selectedAnnotationID: UUID?
-    @Binding var selectedRectangleColor: AnnotationColor
-    @Binding var selectedRectangleLineWidth: CGFloat
-    @Binding var selectedTextColor: AnnotationColor
-    @Binding var selectedTextFontSize: CGFloat
-    let statusMessage: String?
-    let deleteAction: () -> Void
-    let copyAction: () -> Void
-    let copyAndDeleteAction: () -> Void
-    let saveAction: () -> Void
-
-    var body: some View {
-        HStack(spacing: 8) {
-            HStack(spacing: 4) {
-                ForEach(EditorTool.implementedTools) { tool in
-                    ToolButton(
-                        tool: tool,
-                        isSelected: selectedTool == tool
-                    ) {
-                        selectedTool = tool
-                    }
-                }
-
-                ToolbarIconButton(
-                    systemImageName: "trash",
-                    helpText: selectedAnnotationID == nil
-                        ? "Select an annotation to delete" : "Delete selected annotation",
-                    action: deleteAction
-                )
-                .disabled(selectedAnnotationID == nil)
-                .keyboardShortcut(.delete, modifiers: [])
-            }
-
-            if showsStrokeControls {
-                Divider()
-                    .frame(height: 22)
-
-                StrokeControls(
-                    selectedColor: $selectedStrokeColor,
-                    selectedLineWidth: $selectedStrokeLineWidth
-                )
-            }
-
-            if showsBlurControls {
-                Divider()
-                    .frame(height: 22)
-
-                BlurControls(selectedBlurRadius: $selectedBlurRadius)
-            }
-
-            if showsRectangleControls {
-                Divider()
-                    .frame(height: 22)
-
-                RectangleControls(
-                    selectedColor: $selectedRectangleColor,
-                    selectedLineWidth: $selectedRectangleLineWidth
-                )
-            }
-
-            if showsTextControls {
-                Divider()
-                    .frame(height: 22)
-
-                TextControls(
-                    selectedColor: $selectedTextColor,
-                    selectedFontSize: $selectedTextFontSize
-                )
-            }
-
-            Spacer()
-
-            if let statusMessage {
-                Text(statusMessage)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
-
-            HStack(spacing: 6) {
-                ToolbarIconButton(
-                    descriptor: .copyEdited(.image),
-                    action: copyAction
-                )
-
-                ToolbarIconButton(
-                    descriptor: .saveEdited(.image),
-                    action: saveAction
-                )
-            }
-
-            Divider()
-                .frame(height: 22)
-
-            ToolbarIconButton(
-                descriptor: .copyAndMoveToTrash(.image),
-                action: copyAndDeleteAction
-            )
-        }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 8)
-        .background(Color(nsColor: .windowBackgroundColor))
-    }
-}
-
-private struct ToolButton: View {
-    let tool: EditorTool
-    let isSelected: Bool
-    let action: () -> Void
-
-    var body: some View {
-        Button(action: action) {
-            Image(systemName: tool.systemImageName)
-                .frame(width: 18, height: 18)
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .frame(width: 32, height: 32)
-        .background {
-            RoundedRectangle(cornerRadius: 8)
-                .fill(isSelected ? Color.accentColor : Color(nsColor: .controlBackgroundColor))
-        }
-        .foregroundStyle(isSelected ? Color.white : Color.primary)
-        .accessibilityLabel(tool.displayName)
-        .help(tool.helpText)
-    }
-}
-
-private struct RectangleControls: View {
-    @Binding var selectedColor: AnnotationColor
-    @Binding var selectedLineWidth: CGFloat
-
-    var body: some View {
-        HStack(spacing: 10) {
-            ColorSwatches(selectedColor: $selectedColor, helpText: "Rectangle color")
-
-            HStack(spacing: 6) {
-                Image(systemName: "lineweight")
-                    .foregroundStyle(.secondary)
-
-                Slider(
-                    value: Binding(
-                        get: { Double(selectedLineWidth) },
-                        set: { selectedLineWidth = CGFloat($0) }
-                    ),
-                    in: Double(AnnotationRectangle.minimumLineWidth)...Double(AnnotationRectangle.maximumLineWidth),
-                    step: 1
-                )
-                .frame(width: 88)
-
-                Text("\(Int(selectedLineWidth.rounded()))")
-                    .monospacedDigit()
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .frame(width: 22, alignment: .trailing)
-            }
-            .help("Rectangle border thickness")
-        }
-    }
-}
-
-private struct TextControls: View {
-    @Binding var selectedColor: AnnotationColor
-    @Binding var selectedFontSize: CGFloat
-
-    var body: some View {
-        HStack(spacing: 10) {
-            ColorSwatches(selectedColor: $selectedColor, helpText: "Text color")
-
-            HStack(spacing: 6) {
-                Image(systemName: "textformat.size")
-                    .foregroundStyle(.secondary)
-
-                Slider(
-                    value: Binding(
-                        get: { Double(selectedFontSize) },
-                        set: { selectedFontSize = CGFloat($0) }
-                    ),
-                    in: Double(AnnotationText.minimumFontSize)...Double(AnnotationText.maximumFontSize),
-                    step: 1
-                )
-                .frame(width: 88)
-
-                Text("\(Int(selectedFontSize.rounded()))")
-                    .monospacedDigit()
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .frame(width: 26, alignment: .trailing)
-            }
-            .help("Text size")
-        }
-    }
-}
-
-private struct BlurControls: View {
-    @Binding var selectedBlurRadius: Double
-
-    var body: some View {
-        HStack(spacing: 6) {
-            Image(systemName: "circle.grid.cross")
-                .foregroundStyle(.secondary)
-
-            Slider(
-                value: $selectedBlurRadius,
-                in: ScreenshotEditorState.minimumBlurRadius...ScreenshotEditorState.maximumBlurRadius,
-                step: 1
-            )
-            .frame(width: 112)
-
-            Text("\(Int(selectedBlurRadius.rounded()))")
-                .monospacedDigit()
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .frame(width: 24, alignment: .trailing)
-        }
-        .help("Pixelated blur strength. Larger values make bigger color blocks.")
-    }
-}
-
-private struct StrokeControls: View {
-    @Binding var selectedColor: AnnotationColor
-    @Binding var selectedLineWidth: CGFloat
-
-    var body: some View {
-        HStack(spacing: 10) {
-            ColorSwatches(selectedColor: $selectedColor, helpText: "Stroke color")
-
-            HStack(spacing: 6) {
-                Image(systemName: "lineweight")
-                    .foregroundStyle(.secondary)
-
-                Slider(
-                    value: Binding(
-                        get: { Double(selectedLineWidth) },
-                        set: { selectedLineWidth = CGFloat($0) }
-                    ),
-                    in: Double(
-                        ScreenshotEditorState.minimumStrokeLineWidth)...Double(
-                            ScreenshotEditorState.maximumStrokeLineWidth),
-                    step: 1
-                )
-                .frame(width: 104)
-
-                Text("\(Int(selectedLineWidth.rounded()))")
-                    .monospacedDigit()
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .frame(width: 22, alignment: .trailing)
-            }
-            .help("Line thickness")
-        }
-    }
-}
-
-private struct ColorSwatches: View {
-    @Binding var selectedColor: AnnotationColor
-    let helpText: String
-
-    var body: some View {
-        HStack(spacing: 5) {
-            ForEach(AnnotationColor.palette, id: \.self) { color in
-                ColorSwatchButton(
-                    color: color,
-                    isSelected: selectedColor == color,
-                    helpText: helpText
-                ) {
-                    selectedColor = color
-                }
-            }
-        }
-    }
-}
-
-private struct ColorSwatchButton: View {
-    let color: AnnotationColor
-    let isSelected: Bool
-    let helpText: String
-    let action: () -> Void
-
-    var body: some View {
-        Button(action: action) {
-            Circle()
-                .fill(Color(annotationColor: color))
-                .overlay {
-                    Circle()
-                        .strokeBorder(Color.primary.opacity(0.18), lineWidth: 1)
-                }
-                .overlay {
-                    if isSelected {
-                        Circle()
-                            .strokeBorder(Color.accentColor, lineWidth: 3)
-                            .padding(-3)
-                    }
-                }
-                .frame(width: 18, height: 18)
-        }
-        .buttonStyle(.plain)
-        .frame(width: 24, height: 24)
-        .accessibilityLabel(helpText)
-        .help(helpText)
-    }
-}
-
-private struct ToolbarIconButton: View {
-    let descriptor: EditorToolbarActionDescriptor
-    let action: () -> Void
-
-    init(
-        systemImageName: String,
-        helpText: String,
-        action: @escaping () -> Void
-    ) {
-        self.descriptor = EditorToolbarActionDescriptor(
-            systemImageName: systemImageName,
-            visibleTitle: nil,
-            accessibilityLabel: helpText,
-            helpText: helpText,
-            visualRole: .standard
-        )
-        self.action = action
-    }
-
-    init(
-        descriptor: EditorToolbarActionDescriptor,
-        action: @escaping () -> Void
-    ) {
-        self.descriptor = descriptor
-        self.action = action
-    }
-
-    var body: some View {
-        Button(role: buttonRole, action: action) {
-            if let visibleTitle = descriptor.visibleTitle {
-                Label(visibleTitle, systemImage: descriptor.systemImageName)
-                    .labelStyle(.titleAndIcon)
-                    .font(.caption)
-            } else {
-                Image(systemName: descriptor.systemImageName)
-                    .frame(width: 18, height: 18)
-            }
-        }
-        .buttonStyle(.bordered)
-        .foregroundStyle(foregroundStyle)
-        .accessibilityLabel(descriptor.accessibilityLabel)
-        .help(descriptor.helpText)
-    }
-
-    private var buttonRole: ButtonRole? {
-        descriptor.visualRole == .destructive ? .destructive : nil
-    }
-
-    private var foregroundStyle: Color {
-        descriptor.visualRole == .destructive ? .red : .primary
-    }
-}
-
-private extension Color {
+extension Color {
     init(annotationColor: AnnotationColor) {
         self.init(
             red: Double(annotationColor.red),
             green: Double(annotationColor.green),
             blue: Double(annotationColor.blue)
         )
-    }
-}
-
-private extension NSImage {
-    var pixelSize: CGSize {
-        let bestRepresentation = representations.max { first, second in
-            first.pixelsWide * first.pixelsHigh < second.pixelsWide * second.pixelsHigh
-        }
-
-        guard let bestRepresentation,
-            bestRepresentation.pixelsWide > 0,
-            bestRepresentation.pixelsHigh > 0
-        else {
-            return size
-        }
-
-        return CGSize(width: bestRepresentation.pixelsWide, height: bestRepresentation.pixelsHigh)
     }
 }
 

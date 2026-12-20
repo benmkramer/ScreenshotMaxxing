@@ -321,32 +321,16 @@ nonisolated struct ImageRenderer {
     }
 
     private func drawText(_ text: AnnotationText, in rect: CGRect, context: CGContext, imageHeight: CGFloat) {
-        let paragraphStyle = NSMutableParagraphStyle()
-        paragraphStyle.alignment = .left
-        paragraphStyle.lineBreakMode = .byWordWrapping
-
-        let attributes: [NSAttributedString.Key: Any] = [
-            .font: NSFont.systemFont(ofSize: text.fontSize, weight: .semibold),
-            .foregroundColor: NSColor(
-                calibratedRed: text.color.red,
-                green: text.color.green,
-                blue: text.color.blue,
-                alpha: 1
-            ),
-            .paragraphStyle: paragraphStyle,
-        ]
-        let attributedText = NSAttributedString(string: text.content, attributes: attributes)
-        let textRect = CGRect(
-            x: rect.minX,
-            y: imageHeight - rect.maxY,
-            width: rect.width,
-            height: rect.height
-        )
-
+        guard !text.isBlank else { return }
+        context.saveGState()
+        context.translateBy(x: 0, y: imageHeight)
+        context.scaleBy(x: 1, y: -1)
+        context.clip(to: rect)
         NSGraphicsContext.saveGraphicsState()
-        NSGraphicsContext.current = NSGraphicsContext(cgContext: context, flipped: false)
-        attributedText.draw(in: textRect)
+        NSGraphicsContext.current = NSGraphicsContext(cgContext: context, flipped: true)
+        AnnotationTextLayout(text, width: rect.width).draw(at: rect.origin)
         NSGraphicsContext.restoreGraphicsState()
+        context.restoreGState()
     }
 }
 

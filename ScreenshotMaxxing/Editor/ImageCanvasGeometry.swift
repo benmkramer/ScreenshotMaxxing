@@ -12,12 +12,17 @@ struct ImageCanvasGeometry: Equatable {
     let containerSize: CGSize
     let displayScale: CGFloat
     let zoomScale: CGFloat
+    let previewInset: CGFloat
 
-    init(imageSize: CGSize, containerSize: CGSize, displayScale: CGFloat = 1, zoomScale: CGFloat = 1) {
+    init(
+        imageSize: CGSize, containerSize: CGSize, displayScale: CGFloat = 1, zoomScale: CGFloat = 1,
+        previewInset: CGFloat = 0
+    ) {
         self.imageSize = imageSize
         self.containerSize = containerSize
         self.displayScale = displayScale
         self.zoomScale = Self.clampedZoomScale(zoomScale)
+        self.previewInset = max(0, previewInset)
     }
 
     var contentSize: CGSize {
@@ -32,8 +37,8 @@ struct ImageCanvasGeometry: Equatable {
     var imageRect: CGRect {
         guard imageSize.width > 0,
             imageSize.height > 0,
-            containerSize.width > 0,
-            containerSize.height > 0
+            containerSize.width > 2 * previewInset,
+            containerSize.height > 2 * previewInset
         else {
             return .zero
         }
@@ -41,8 +46,8 @@ struct ImageCanvasGeometry: Equatable {
         let boundedDisplayScale = max(displayScale, 1)
         let maximumPreviewScale = 1 / boundedDisplayScale
         let fittedScale = min(
-            containerSize.width / imageSize.width,
-            containerSize.height / imageSize.height,
+            (containerSize.width - 2 * previewInset) / imageSize.width,
+            (containerSize.height - 2 * previewInset) / imageSize.height,
             maximumPreviewScale
         )
         let scale = fittedScale * zoomScale

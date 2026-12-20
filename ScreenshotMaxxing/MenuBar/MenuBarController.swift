@@ -57,7 +57,7 @@ final class MenuBarController: NSObject {
             "Capture Window...",
             "Capture Fullscreen",
             openHistoryMenuTitle(openHistoryShortcut: openHistoryShortcut),
-            "Preferences...",
+            "Settings…",
             "Quit ScreenshotMaxxing",
         ]
     }
@@ -144,7 +144,7 @@ final class MenuBarController: NSObject {
         )
         openHistoryItem.keyEquivalentModifierMask = keyEquivalentModifierMask(for: openHistoryShortcut)
         menu.addItem(openHistoryItem)
-        menu.addItem(NSMenuItem(title: "Preferences...", action: #selector(openPreferences), keyEquivalent: ","))
+        menu.addItem(NSMenuItem(title: "Settings…", action: #selector(openPreferences), keyEquivalent: ","))
         menu.addItem(.separator())
         menu.addItem(NSMenuItem(title: "Quit ScreenshotMaxxing", action: #selector(quit), keyEquivalent: "q"))
 
