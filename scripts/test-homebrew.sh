@@ -72,20 +72,22 @@ if [[ "${1:-}" == "--launch" ]]; then
   printf 'preserve capture data\n' > "$DATA_SENTINEL"
   defaults write com.benmkramer.ScreenshotMaxxing "$PREFERENCE_KEY" -string preserve
 fi
-# Keep a real earlier release for the upgrade test. The updater derives its
-# checksum, build number, and requirements instead of hard-coding them here.
-python3 "$SCRIPT_DIR/update-homebrew-cask.py" v2.0.8 "$TEST_ROOT/old-tap"
+# Exercise the publisher's checks before an install can grant cask trust.
+TAG="$(gh release view --repo benmkramer/ScreenshotMaxxing --json tagName --jq .tagName)"
+python3 "$SCRIPT_DIR/update-homebrew-cask.py" "$TAG" "$TEST_ROOT/latest-tap"
+LATEST_CASK="$TEST_ROOT/latest-tap/Casks/screenshotmaxxing.rb"
 mkdir -p "$(dirname "$CASK_PATH")"
+cp "$LATEST_CASK" "$CASK_PATH"
+"$SCRIPT_DIR/validate-homebrew-cask.sh" "$LATEST_CASK"
+
+# Start from a real earlier release and upgrade to the exact cask we checked.
+python3 "$SCRIPT_DIR/update-homebrew-cask.py" v2.0.8 "$TEST_ROOT/old-tap"
 cp "$TEST_ROOT/old-tap/Casks/screenshotmaxxing.rb" "$CASK_PATH"
 brew install --cask --appdir="$APP_DIR" "$TOKEN"
 INSTALLED=1
 test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$APP_PATH/Contents/Info.plist")" == "2.0.8"
 
-TAG="$(gh release view --repo benmkramer/ScreenshotMaxxing --json tagName --jq .tagName)"
-python3 "$SCRIPT_DIR/update-homebrew-cask.py" "$TAG" "$TAP_PATH"
-ruby -c "$CASK_PATH"
-brew style --cask "$TOKEN"
-brew audit --cask --strict --online "$TOKEN"
+cp "$LATEST_CASK" "$CASK_PATH"
 brew upgrade --cask --appdir="$APP_DIR" "$TOKEN"
 test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$APP_PATH/Contents/Info.plist")" == "${TAG#v}"
 if [[ -n "$DATA_SENTINEL" ]]; then

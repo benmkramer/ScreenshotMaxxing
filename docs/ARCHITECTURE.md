@@ -112,7 +112,7 @@ Debug and Release builds use separate bundle identifiers so macOS permissions fo
 - `.github/workflows/prepare-release.yml` opens version bump PRs.
 - `.github/workflows/release-dmg.yml` builds, signs, notarizes, uploads, and publishes release DMGs.
 - `.github/workflows/update-homebrew.yml` runs after public release asset upload, or manually to retry an existing release. It uses `scripts/update-homebrew-cask.py` to verify the public asset and update only `Casks/screenshotmaxxing.rb` in `benmkramer/homebrew-tap`. Drafts and prereleases do not change the stable cask.
-- `.github/workflows/homebrew-ci.yml` checks the updater's channel policy, checksum validation, bundle requirements, idempotency, and downgrade protection.
+- `.github/workflows/homebrew-ci.yml` checks the updater's channel policy, checksum validation, bundle requirements, idempotency, and downgrade protection. It runs the publisher's `scripts/validate-homebrew-cask.sh` with temporary cask-only trust before testing installation and upgrades.
 - `.github/workflows/deploy-site.yml` deploys the static website in `site/`.
 
 The release path should keep signing and notary secrets out of the repository.
