@@ -147,6 +147,8 @@ The cask follows numeric stable tags, matching `scripts/set-release-version.sh`,
 
 The updater serializes tap writes, ignores older version/build pairs, and makes no commit when the cask already matches. Homebrew syntax, style, and strict online audits must pass before pushing a commit that stages only the app cask. Stable release assets remain hosted in this public app repository; no separate public artifact destination is needed.
 
+The publisher stages the generated cask in Homebrew's registered tap. `scripts/validate-homebrew-cask.sh` checks that the staged bytes match the generated file and runs `brew trust --cask benmkramer/tap/screenshotmaxxing` in a temporary configuration before style and audit. The script removes that configuration on exit. Packaging CI runs the same checks before the first install because [installing by fully qualified name grants trust](https://docs.brew.sh/Tap-Trust) and could mask a publisher failure.
+
 ### Maintainer Credential Setup
 
 First inspect secret names, without retrieving values:
@@ -170,6 +172,8 @@ Merge the tap cask PR before the app automation PR. After the app PR merges, fut
 ```sh
 gh workflow run update-homebrew.yml --repo benmkramer/ScreenshotMaxxing --ref main -f tag=v2.0.9
 ```
+
+Use the published tag in place of `v2.0.9`. If the fix landed after the failed release, dispatch the updater from the corrected `main` first. Verify the cask version, build and SHA-256. Then retry only the failed jobs of the original `Release DMG` run. The already-current cask needs no commit, and a successful run triggers the website refresh.
 
 For local maintainer validation, use a clean tap feature-branch checkout:
 

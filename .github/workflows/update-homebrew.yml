@@ -71,14 +71,12 @@ jobs:
             echo "No cask update needed."
             exit 0
           fi
-          ruby -c "$CASK"
           # Homebrew requires installed casks to belong to a registered tap.
           brew tap benmkramer/tap
           BREW_TAP="$(brew --repository benmkramer/tap)"
           mkdir -p "$BREW_TAP/Casks"
           cp "$CASK" "$BREW_TAP/$CASK"
-          brew style --cask benmkramer/tap/screenshotmaxxing
-          brew audit --cask --strict --online benmkramer/tap/screenshotmaxxing
+          "$GITHUB_WORKSPACE/scripts/validate-homebrew-cask.sh" "$CASK"
           git diff --check
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
