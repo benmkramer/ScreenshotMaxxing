@@ -7,6 +7,7 @@ This project uses GitHub Releases for official downloadable DMGs. The changelog 
 ## Unreleased
 
 - Fixed Homebrew publication on fresh runners by granting temporary trust to the ScreenshotMaxxing cask before validation. Packaging CI now tests this step before installing the app.
+- Added a manual Build Beta workflow for signed, notarized test DMGs that install alongside the stable app.
 
 ## 2.1.0 - 2026-12-20
 

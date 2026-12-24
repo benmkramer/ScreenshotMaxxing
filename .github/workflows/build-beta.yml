@@ -1,0 +1,76 @@
+name: Build Beta
+run-name: Beta ${{ github.run_number }} · ${{ inputs.branch }}
+on:
+  workflow_dispatch:
+    inputs:
+      branch:
+        description: Trusted branch in this repository to sign and notarize
+        type: string
+        required: true
+        default: main
+
+permissions:
+  contents: read
+
+jobs:
+  beta:
+    runs-on: macos-26
+    timeout-minutes: 45
+    steps:
+      - name: Require the main workflow and a branch name
+        env:
+          BRANCH: ${{ inputs.branch }}
+        run: |
+          set -euo pipefail
+          if [[ "$GITHUB_REF" != refs/heads/main ]]; then
+            echo "::error::Run the workflow from main and enter the trusted source branch in the branch field."
+            exit 1
+          fi
+          git check-ref-format "refs/heads/$BRANCH"
+
+      - name: Check out packaging tools from main
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+        with:
+          persist-credentials: false
+
+      - name: Check out trusted beta source
+        id: source
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+        with:
+          ref: refs/heads/${{ inputs.branch }}
+          path: beta-source
+          persist-credentials: false
+
+      - name: Select Xcode 26.2
+        run: sudo xcode-select -s /Applications/Xcode_26.2.app/Contents/Developer
+
+      - name: Build and verify signed DMG
+        uses: ./.github/actions/signed-dmg
+        with:
+          BUILD_CERTIFICATE_BASE64: ${{ secrets.BUILD_CERTIFICATE_BASE64 }}
+          P12_PASSWORD: ${{ secrets.P12_PASSWORD }}
+          KEYCHAIN_PASSWORD: ${{ secrets.KEYCHAIN_PASSWORD }}
+          ASC_API_KEY_BASE64: ${{ secrets.ASC_API_KEY_BASE64 }}
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          beta-source: ${{ github.workspace }}/beta-source
+          beta-build: ${{ github.run_number }}
+
+      - name: Upload beta DMG
+        id: upload
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: ScreenshotMaxxing-Beta-${{ github.run_number }}-${{ github.run_attempt }}
+          path: dist/ScreenshotMaxxing-Beta-${{ github.run_number }}.dmg
+          if-no-files-found: error
+          retention-days: 14
+          compression-level: 0
+
+      - name: Add download link
+        env:
+          ARTIFACT_URL: ${{ steps.upload.outputs.artifact-url }}
+          SOURCE_SHA: ${{ steps.source.outputs.commit }}
+        run: |
+          echo "### [Download ScreenshotMaxxing Beta $GITHUB_RUN_NUMBER]($ARTIFACT_URL)" >> "$GITHUB_STEP_SUMMARY"
+          echo "Built from [$SOURCE_SHA]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/commit/$SOURCE_SHA)." >> "$GITHUB_STEP_SUMMARY"
+          echo "Unzip, open the DMG, and drag ScreenshotMaxxing Beta into Applications. Quit the stable app before testing shortcuts." >> "$GITHUB_STEP_SUMMARY"

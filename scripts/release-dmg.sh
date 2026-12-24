@@ -3,6 +3,15 @@ set -euo pipefail
 
 APP_NAME="ScreenshotMaxxing"
 SCHEME="ScreenshotMaxxing"
+BETA_SOURCE="${BETA_SOURCE:-}"
+BETA_BUILD="${BETA_BUILD:-}"
+if [[ -n "$BETA_SOURCE" || -n "$BETA_BUILD" ]]; then
+  if [[ ! -d "$BETA_SOURCE/ScreenshotMaxxing.xcodeproj" || -z "$BETA_SOURCE" || ! "$BETA_BUILD" =~ ^[1-9][0-9]*$ ]]; then
+    echo "Beta builds require a valid BETA_SOURCE and positive BETA_BUILD." >&2
+    exit 1
+  fi
+  APP_NAME="ScreenshotMaxxing Beta"
+fi
 CONFIGURATION="Release"
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -30,6 +39,7 @@ Usage: scripts/release-dmg.sh
 Builds a Developer ID export and creates dist/$APP_NAME-<marketing-version>.dmg.
 
 Environment:
+  BETA_SOURCE, BETA_BUILD     Source checkout and build number for a separate beta app.
   DERIVED_DATA_PATH           Defaults to /private/tmp/ScreenshotMaxxingDerivedData
   ALLOW_PROVISIONING_UPDATES=0
                               Do not let Xcode create/download signing assets during export.
@@ -93,12 +103,22 @@ rm -rf "$EXPORT_PATH"
 
 printf 'Archiving %s...\n' "$APP_NAME"
 archive_args=(
-  -project "$REPO_ROOT/$APP_NAME.xcodeproj"
+  -project "${BETA_SOURCE:-$REPO_ROOT}/$SCHEME.xcodeproj"
   -scheme "$SCHEME"
   -configuration "$CONFIGURATION"
   -derivedDataPath "$DERIVED_DATA_PATH"
   -archivePath "$ARCHIVE_PATH"
 )
+
+if [[ -n "$BETA_BUILD" ]]; then
+  archive_args+=(
+    PRODUCT_NAME="$APP_NAME"
+    PRODUCT_MODULE_NAME=ScreenshotMaxxing
+    INFOPLIST_KEY_CFBundleDisplayName="$APP_NAME"
+    PRODUCT_BUNDLE_IDENTIFIER=com.benmkramer.ScreenshotMaxxing.beta
+    CURRENT_PROJECT_VERSION="$BETA_BUILD"
+  )
+fi
 
 if [[ "$LOCAL_ONLY" != "1" && -n "$ARCHIVE_CODE_SIGN_IDENTITY" ]]; then
   archive_args+=(
@@ -136,6 +156,9 @@ INFO_PLIST="$APP_BUNDLE/Contents/Info.plist"
 MARKETING_VERSION="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$INFO_PLIST")"
 BUILD_VERSION="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$INFO_PLIST")"
 DMG_NAME="$APP_NAME-$MARKETING_VERSION.dmg"
+if [[ -n "$BETA_BUILD" ]]; then
+  DMG_NAME="ScreenshotMaxxing-Beta-$BETA_BUILD.dmg"
+fi
 DMG_PATH="$DIST_DIR/$DMG_NAME"
 DMG_ROOT="$BUILD_DIR/dmg-root"
 DMG_TEMP_PATH="$BUILD_DIR/$APP_NAME-rw.dmg"

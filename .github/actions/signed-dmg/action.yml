@@ -1,0 +1,163 @@
+name: Signed DMG
+description: Build and verify a notarized ScreenshotMaxxing disk image.
+inputs:
+  BUILD_CERTIFICATE_BASE64:
+    description: build certificate base64
+    required: true
+  P12_PASSWORD:
+    description: p12 password
+    required: true
+  KEYCHAIN_PASSWORD:
+    description: keychain password
+    required: true
+  ASC_API_KEY_BASE64:
+    description: asc api key base64
+    required: true
+  ASC_KEY_ID:
+    description: asc key id
+    required: true
+  ASC_ISSUER_ID:
+    description: asc issuer id
+    required: true
+  beta-source:
+    description: Checked-out project directory for a beta build
+    required: false
+    default: ''
+  beta-build:
+    description: Numeric beta build number
+    required: false
+    default: ''
+runs:
+  using: composite
+  steps:
+    - name: Import Developer ID certificate
+      env:
+        BUILD_CERTIFICATE_BASE64: ${{ inputs.BUILD_CERTIFICATE_BASE64 }}
+        P12_PASSWORD: ${{ inputs.P12_PASSWORD }}
+        KEYCHAIN_PASSWORD: ${{ inputs.KEYCHAIN_PASSWORD }}
+      shell: bash
+      run: |
+        set -euo pipefail
+
+        : "${BUILD_CERTIFICATE_BASE64:?Missing BUILD_CERTIFICATE_BASE64 secret}"
+        : "${P12_PASSWORD:?Missing P12_PASSWORD secret}"
+        : "${KEYCHAIN_PASSWORD:?Missing KEYCHAIN_PASSWORD secret}"
+
+        CERT_PATH="$RUNNER_TEMP/developer-id.p12"
+        KEYCHAIN_PATH="$RUNNER_TEMP/app-signing.keychain-db"
+
+        printf '%s' "$BUILD_CERTIFICATE_BASE64" | base64 --decode > "$CERT_PATH"
+        security create-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN_PATH"
+        security set-keychain-settings -lut 21600 "$KEYCHAIN_PATH"
+        security unlock-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN_PATH"
+        security import "$CERT_PATH" -P "$P12_PASSWORD" -A -t cert -f pkcs12 -k "$KEYCHAIN_PATH"
+        rm -f "$CERT_PATH"
+        security list-keychains -d user -s "$KEYCHAIN_PATH"
+        security default-keychain -s "$KEYCHAIN_PATH"
+        security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$KEYCHAIN_PASSWORD" "$KEYCHAIN_PATH"
+        security find-identity -v -p codesigning "$KEYCHAIN_PATH"
+
+    - name: Create notary profile
+      env:
+        ASC_API_KEY_BASE64: ${{ inputs.ASC_API_KEY_BASE64 }}
+        ASC_KEY_ID: ${{ inputs.ASC_KEY_ID }}
+        ASC_ISSUER_ID: ${{ inputs.ASC_ISSUER_ID }}
+      shell: bash
+      run: |
+        set -euo pipefail
+
+        : "${ASC_API_KEY_BASE64:?Missing ASC_API_KEY_BASE64 secret}"
+        : "${ASC_KEY_ID:?Missing ASC_KEY_ID secret}"
+        : "${ASC_ISSUER_ID:?Missing ASC_ISSUER_ID secret}"
+
+        ASC_KEY_PATH="$RUNNER_TEMP/AuthKey_${ASC_KEY_ID}.p8"
+        printf '%s' "$ASC_API_KEY_BASE64" | base64 --decode > "$ASC_KEY_PATH"
+        chmod 600 "$ASC_KEY_PATH"
+
+        xcrun notarytool store-credentials screenshotmaxxing-notary \
+          --key "$ASC_KEY_PATH" \
+          --key-id "$ASC_KEY_ID" \
+          --issuer "$ASC_ISSUER_ID"
+        rm -f "$ASC_KEY_PATH"
+
+    - name: Build, sign, notarize, and staple DMG
+      env:
+        BETA_SOURCE: ${{ inputs.beta-source }}
+        BETA_BUILD: ${{ inputs.beta-build }}
+      shell: bash
+      run: |
+        set -euo pipefail
+
+        rm -rf dist
+        ALLOW_PROVISIONING_UPDATES=0 \
+        ARCHIVE_CODE_SIGN_IDENTITY="Developer ID Application" \
+        DMG_CODE_SIGN_IDENTITY="Developer ID Application" \
+        NOTARIZE=1 \
+        NOTARY_PROFILE=screenshotmaxxing-notary \
+        BUILD_DIR="$RUNNER_TEMP/release-build" \
+        DERIVED_DATA_PATH="$RUNNER_TEMP/ScreenshotMaxxingDerivedData" \
+        DIST_DIR="$GITHUB_WORKSPACE/dist" \
+        scripts/release-dmg.sh
+
+    - name: Verify stapled DMG and app
+      env:
+        BETA_BUILD: ${{ inputs.beta-build }}
+      shell: bash
+      run: |
+        set -euo pipefail
+
+        if [[ -n "$BETA_BUILD" ]]; then
+          APP_NAME="ScreenshotMaxxing Beta"
+          BUNDLE_ID="com.benmkramer.ScreenshotMaxxing.beta"
+          BUILD_NUMBER="$BETA_BUILD"
+          DMG_PATH="dist/ScreenshotMaxxing-Beta-$BUILD_NUMBER.dmg"
+        else
+          APP_NAME="ScreenshotMaxxing"
+          BUNDLE_ID="com.benmkramer.ScreenshotMaxxing"
+          DMG_PATH="dist/ScreenshotMaxxing-${RELEASE_VERSION}.dmg"
+        fi
+        MOUNT_DIR="$RUNNER_TEMP/ScreenshotMaxxingDmgMount"
+        APP_PATH="$MOUNT_DIR/$APP_NAME.app"
+
+        test -f "$DMG_PATH"
+        xcrun stapler validate "$DMG_PATH"
+        spctl -a -vv -t open --context context:primary-signature "$DMG_PATH"
+
+        rm -rf "$MOUNT_DIR"
+        mkdir -p "$MOUNT_DIR"
+
+        DMG_DEVICE="$(hdiutil attach "$DMG_PATH" -readonly -nobrowse -noautoopen -mountpoint "$MOUNT_DIR" | awk -F '\t' 'END {gsub(/^[[:space:]]+|[[:space:]]+$/, "", $1); print $1}')"
+        if [[ -z "$DMG_DEVICE" ]]; then
+          echo "Could not determine attached DMG device." >&2
+          exit 1
+        fi
+
+        cleanup() {
+          if [[ -n "${DMG_DEVICE:-}" ]]; then
+            hdiutil detach "$DMG_DEVICE" -quiet || hdiutil detach "$DMG_DEVICE" -force -quiet || true
+          fi
+        }
+        trap cleanup EXIT
+
+        test -d "$APP_PATH"
+        codesign --verify --deep --strict --verbose=4 "$APP_PATH"
+        spctl -a -vv -t exec "$APP_PATH"
+
+        APP_VERSION="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$APP_PATH/Contents/Info.plist")"
+        APP_BUILD="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$APP_PATH/Contents/Info.plist")"
+
+        INFO="$APP_PATH/Contents/Info.plist"
+        test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$INFO")" = "$BUNDLE_ID"
+        if [[ -n "$BETA_BUILD" ]]; then
+          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleDisplayName' "$INFO")" = "$APP_NAME"
+          codesign -d --entitlements - --xml "$APP_PATH" > "$RUNNER_TEMP/beta-entitlements.plist"
+          test "$(/usr/libexec/PlistBuddy -c 'Print :com.apple.security.app-sandbox' "$RUNNER_TEMP/beta-entitlements.plist")" = true
+        elif [[ "$APP_VERSION" != "$RELEASE_VERSION" ]]; then
+          echo "Expected app version ${RELEASE_VERSION}, found ${APP_VERSION}." >&2
+          exit 1
+        fi
+
+        if [[ "$APP_BUILD" != "$BUILD_NUMBER" ]]; then
+          echo "Expected app build ${BUILD_NUMBER}, found ${APP_BUILD}." >&2
+          exit 1
+        fi
