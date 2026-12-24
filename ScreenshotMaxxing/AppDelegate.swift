@@ -54,6 +54,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             self?.openPermissionOnboarding()
         },
         openEditor: { [weak self] imageURL, capture in
+            self?.permissionOnboardingWindowController?.model.didCaptureScreenshot()
             self?.openEditor(for: imageURL, capture: capture)
         },
         openVideoEditor: { [weak self] videoURL, capture in
@@ -173,6 +174,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             NSApp.terminate(nil)
         case .openHistory:
             openHistory()
+        case .showTour:
+            openPermissionOnboarding()
         case .openPreferences:
             openPreferences()
         }
@@ -526,6 +529,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
 
         let controller = PermissionOnboardingWindowController(permissionController: permissionController)
+        controller.model.performAction = { [weak self] action in
+            self?.handleHotKeyAction(action)
+        }
+        controller.model.changeShortcut = { [weak self] action, shortcut in
+            guard let self else { return false }
+            switch action {
+            case .captureArea: return updateAreaCaptureShortcut(shortcut)
+            case .showCaptureOptions: return updateCaptureOptionsShortcut(shortcut)
+            case .openHistory: return updateOpenHistoryShortcut(shortcut)
+            }
+        }
+        controller.model.resetShortcut = { [weak self] action in
+            switch action {
+            case .captureArea: return self?.resetAreaCaptureShortcut() ?? .defaultAreaCapture
+            case .showCaptureOptions: return self?.resetCaptureOptionsShortcut() ?? .defaultCaptureOptions
+            case .openHistory: return self?.resetOpenHistoryShortcut() ?? .defaultOpenHistory
+            }
+        }
         controller.onClose = { [weak self] closedController in
             if self?.permissionOnboardingWindowController === closedController {
                 self?.permissionOnboardingWindowController = nil

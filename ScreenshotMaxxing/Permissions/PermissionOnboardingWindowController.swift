@@ -12,21 +12,19 @@ import SwiftUI
 final class PermissionOnboardingWindowController: NSWindowController, NSWindowDelegate {
     var onClose: ((PermissionOnboardingWindowController) -> Void)?
 
-    private let model: PermissionOnboardingModel
+    let model: PermissionOnboardingModel
 
     init(permissionController: AppPermissionController) {
         self.model = PermissionOnboardingModel(permissionController: permissionController)
 
         let hostingController = NSHostingController(rootView: PermissionOnboardingView(model: model))
-        if #available(macOS 13.0, *) {
-            hostingController.sizingOptions = []
-        }
+        hostingController.sizingOptions = .standardBounds
 
         let window = NSWindow(contentViewController: hostingController)
         window.title = "Set Up ScreenshotMaxxing"
-        window.setContentSize(NSSize(width: 560, height: 430))
-        window.contentMinSize = NSSize(width: 520, height: 390)
-        window.styleMask = [.titled, .closable, .miniaturizable, .resizable]
+        window.styleMask = [.titled, .closable, .miniaturizable]
+        window.setContentSize(hostingController.view.fittingSize)
+        window.level = .floating
         window.isReleasedWhenClosed = false
 
         super.init(window: window)
@@ -43,6 +41,12 @@ final class PermissionOnboardingWindowController: NSWindowController, NSWindowDe
     }
 
     func show() {
+        // Leave the center of the screen clear for System Settings.
+        if let window, !window.isVisible, let frame = NSScreen.main?.visibleFrame {
+            window.setFrameTopLeftPoint(
+                NSPoint(x: frame.minX + 16, y: frame.midY + window.frame.height / 2)
+            )
+        }
         showWindow(nil)
         NSApp.activate(ignoringOtherApps: true)
         window?.makeKeyAndOrderFront(nil)

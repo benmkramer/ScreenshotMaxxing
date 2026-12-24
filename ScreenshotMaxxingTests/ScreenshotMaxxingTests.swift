@@ -1278,6 +1278,40 @@ struct ScreenshotMaxxingTests {
     }
 
     @MainActor
+    @Test func permissionOnboardingSettingsPathWaitsForScreenAccess() {
+        var granted = false
+        var openedURLs: [URL] = []
+        let controller = AppPermissionController(
+            screenCapturePermissionController: ScreenCapturePermissionController(
+                preflightAccess: { granted },
+                requestAccess: {
+                    Issue.record("Unexpected system prompt")
+                    return false
+                }
+            ),
+            directScreenAccessController: DirectScreenAccessController {
+                false
+            } requestApproval: {
+                Issue.record("Unexpected capture")
+                return false
+            }
+        )
+        let model = PermissionOnboardingModel(permissionController: controller, openURL: { openedURLs.append($0) })
+
+        model.openSettings(for: .screenCapture)
+        #expect(openedURLs.count == 1)
+        #expect(openedURLs.first == AppPermission.screenCapture.settingsURL)
+        #expect(model.needsScreenRecording)
+        #expect(model.needsRelaunch)
+
+        granted = true
+        model.refresh()
+        #expect(!model.needsScreenRecording)
+        #expect(!model.needsRelaunch)
+        #expect(!model.allGranted)
+    }
+
+    @MainActor
     @Test func permissionOnboardingModelOpensSettingsAndOffersRelaunchWhenPermissionRemainsMissing() async {
         var requestCount = 0
         var openedURLs: [URL] = []
@@ -1393,6 +1427,29 @@ struct ScreenshotMaxxingTests {
 
         #expect(!model.isCheckingAccess(for: .directScreenAccess))
         #expect(model.allGranted)
+    }
+
+    @MainActor
+    @Test func quickTourAdvancesOnlyDuringPracticeAndResetsOnPermissionLoss() {
+        var granted = true
+        let controller = AppPermissionController(
+            screenCapturePermissionController: ScreenCapturePermissionController(preflightAccess: { granted }),
+            directScreenAccessController: DirectScreenAccessController({ true }, requestApproval: { false })
+        )
+        let model = PermissionOnboardingModel(permissionController: controller)
+        model.didCaptureScreenshot()
+        #expect(model.tourStep == .shortcuts)
+
+        model.tourStep = .practice
+        model.refresh()
+        #expect(model.tourStep == .practice)
+        model.didCaptureScreenshot()
+        #expect(model.tourStep == .editor)
+
+        granted = false
+        model.refresh()
+        #expect(model.needsScreenRecording)
+        #expect(model.tourStep == .shortcuts)
     }
 
     @MainActor

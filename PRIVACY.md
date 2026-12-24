@@ -31,6 +31,8 @@ Screen Recording is required so the app can capture screenshots and record scree
 
 Microphone access is requested only when you enable microphone audio for a video recording. If microphone recording is disabled, the app should not request microphone access for normal screenshot capture.
 
+Dragging the app into System Settings identifies the app for macOS. You control access with the switch. When you run the first capture check, ScreenshotMaxxing takes a test screenshot in a temporary file and attempts to delete it when the check ends. It does not add that screenshot to capture history.
+
 System audio recording is optional and controlled by the recording options. It uses macOS screen/audio recording facilities and may require the relevant macOS privacy permission depending on OS behavior.
 
 ## Capture And Recording Behavior

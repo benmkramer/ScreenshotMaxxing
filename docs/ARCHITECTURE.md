@@ -94,6 +94,7 @@ Permission onboarding lives in `Permissions/`.
 - `ScreenCapturePermissionController` checks and requests Screen Recording permission.
 - `DirectScreenAccessController` runs the first capture check after Screen Recording is granted.
 - `AppPermissionController` aggregates permission state for onboarding.
+- `QuickTourView` follows permission setup and uses the same shortcut recorder and AppDelegate registration paths as Settings. The capture orchestrator’s editor callback advances the practice step only for new screenshots.
 - `PermissionOnboardingView` and `PermissionOnboardingWindowController` present setup UI.
 
 Microphone access is requested by `RecordingController` only when microphone recording is enabled.
