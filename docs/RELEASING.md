@@ -2,6 +2,18 @@
 
 ScreenshotMaxxing is distributed as a Developer ID-signed, notarized DMG, manually or through the public Homebrew tap. Sparkle integration and a public HTTPS appcast remain planned; the app currently uses manual downloads or Homebrew for upgrades.
 
+## Manual beta builds
+
+1. In [Build Beta](https://github.com/benmkramer/ScreenshotMaxxing/actions/workflows/build-beta.yml), choose **Run workflow**. Keep **Use workflow from** set to `main`.
+2. Enter a trusted branch in this repository, such as `feat/guided-onboarding`. Review its code and build phases first. The selected project builds on the runner with the Developer ID signing key available. Never use untrusted contributions.
+3. Run the workflow and follow the download link in the run summary. Confirm the source commit shown there. Unzip the artifact, open the DMG, and drag **ScreenshotMaxxing Beta** into Applications.
+
+The equivalent CLI command is `gh workflow run build-beta.yml --ref main -f branch=feat/guided-onboarding`. The branch is resolved at checkout, including on reruns. Start a fresh run for a new build number.
+
+The workflow uses the existing signing and notary secrets and packaging tools from main. The beta keeps the source marketing version and uses the workflow run number for its build. It creates no release, tag, appcast, or Homebrew update. Artifacts expire after 14 days and are downloadable by signed-in users with read access, including on this public repository. Use only code suitable for public distribution.
+
+The sandboxed beta uses `com.benmkramer.ScreenshotMaxxing.beta` and has separate preferences, capture history, and macOS permission grants. All beta branches share this identity. Quit the stable app before testing global shortcuts. To repeat Screen Recording onboarding, quit the beta and run `tccutil reset ScreenCapture com.benmkramer.ScreenshotMaxxing.beta`.
+
 ## Release Artifact
 
 Run:

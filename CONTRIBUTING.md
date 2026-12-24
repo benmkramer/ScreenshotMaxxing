@@ -100,6 +100,8 @@ Most contributors do not need Developer ID signing or notarization. For a local 
 LOCAL_ONLY=1 scripts/release-dmg.sh
 ```
 
+For a signed test build on another Mac, see [Manual beta builds](docs/RELEASING.md#manual-beta-builds). Only select trusted branches suitable for public distribution.
+
 Official release details live in [docs/RELEASING.md](docs/RELEASING.md). Do not include Apple certificates, notary credentials, Sparkle private keys, or GitHub release secrets in pull requests.
 
 Homebrew release tooling tests run independently of Xcode:
