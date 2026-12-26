@@ -41,15 +41,25 @@ final class PermissionOnboardingWindowController: NSWindowController, NSWindowDe
     }
 
     func show() {
-        // Leave the center of the screen clear for System Settings.
-        if let window, !window.isVisible, let frame = NSScreen.main?.visibleFrame {
-            window.setFrameTopLeftPoint(
-                NSPoint(x: frame.minX + 16, y: frame.midY + window.frame.height / 2)
-            )
+        if let window, !window.isVisible {
+            center(window)
         }
         showWindow(nil)
         NSApp.activate(ignoringOtherApps: true)
         window?.makeKeyAndOrderFront(nil)
+    }
+
+    private func center(_ window: NSWindow) {
+        guard let frame = (window.screen ?? NSScreen.main)?.visibleFrame else { return }
+        window.setFrameOrigin(
+            NSPoint(
+                x: (frame.midX - window.frame.width / 2).rounded(),
+                y: (frame.midY - window.frame.height / 2).rounded()
+            ))
+    }
+
+    func windowDidResize(_ notification: Notification) {
+        if let window, window.isVisible { center(window) }
     }
 
     func refresh() {

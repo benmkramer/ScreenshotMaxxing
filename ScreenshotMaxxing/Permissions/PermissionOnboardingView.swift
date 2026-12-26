@@ -15,18 +15,43 @@ final class PermissionOnboardingModel: ObservableObject {
     @Published private(set) var setupStartedPermissions: Set<AppPermission> = []
     @Published private(set) var checkingPermissions: Set<AppPermission> = []
 
-    enum TourStep {
-        case shortcuts, practice, editor
-    }
-
-    @Published var tourStep: TourStep = .shortcuts
+    @Published private(set) var tourStep: HotKeyAction = .captureArea
+    @Published var optionsVisible = false
+    @Published var shortcutError: String?
+    var isShortcutActive: (HotKeyAction) -> Bool = { _ in true }
     var performAction: (HotKeyAction) -> Void = { _ in }
     var changeShortcut: (HotKeyAction, GlobalKeyboardShortcut) -> Bool = { _, _ in false }
     var resetShortcut: ((HotKeyAction) -> GlobalKeyboardShortcut)?
 
-    func didCaptureScreenshot() {
-        if allGranted && tourStep == .practice {
-            tourStep = .editor
+    private(set) var isEditingShortcut = false
+
+    func editShortcut<T>(_ edit: () -> T) -> T {
+        isEditingShortcut = true
+        shortcutError = nil
+        defer {
+            isEditingShortcut = false
+            refresh()
+        }
+        return edit()
+    }
+
+    func savedPracticeShot(_ mode: CaptureMode, fromOptions: Bool) -> Bool {
+        guard allGranted else { return false }
+        switch tourStep {
+        case .captureArea where mode == .area && !fromOptions:
+            tourStep = .showCaptureOptions
+        case .showCaptureOptions where fromOptions:
+            tourStep = .openHistory
+        default:
+            return false
+        }
+        shortcutError = nil
+        return true
+    }
+
+    func didOpenHistory() {
+        if allGranted && tourStep == .openHistory {
+            onComplete()
         }
     }
 
@@ -72,7 +97,8 @@ final class PermissionOnboardingModel: ObservableObject {
         if allGranted {
             setupStartedPermissions = []
         } else {
-            tourStep = .shortcuts
+            tourStep = .captureArea
+            shortcutError = nil
         }
     }
 
@@ -166,57 +192,45 @@ struct PermissionOnboardingView: View {
         .multilineTextAlignment(.center)
         .fixedSize(horizontal: false, vertical: true)
         .padding(24)
-        .frame(width: 360)
+        .frame(width: 400)
     }
 
+    @ViewBuilder
     private var screenRecording: some View {
-        Group {
-            Text("Step 1 of 2 · Screen Recording")
-                .font(.headline)
-            Text("Open System Settings to allow screenshots and screen recordings.")
-            Button("Open System Settings") {
-                model.openSettings(for: .screenCapture)
-            }
-            .buttonStyle(.borderedProminent)
-            .controlSize(.large)
-
-            HStack(spacing: 12) {
+        if model.needsRelaunch {
+            Text("Turn on Screen Recording").font(.title2.bold())
+            Text(
+                "Drag this icon into the recording list in System Settings. If it’s already there, just turn on the switch."
+            )
+            HStack(spacing: 18) {
                 Image(nsImage: NSWorkspace.shared.icon(forFile: Bundle.main.bundlePath))
                     .resizable()
-                    .frame(width: 68, height: 68)
+                    .frame(width: 72, height: 72)
                     .accessibilityLabel("Drag \(appName) to System Settings")
-                    .onDrag {
-                        NSItemProvider(object: Bundle.main.bundleURL as NSURL)
-                    }
-                VStack(alignment: .leading, spacing: 4) {
-                    Label("Drag this icon", systemImage: "hand.draw")
-                        .font(.headline)
-                    Text("Drop it in the screen recording list, then turn on \(appName).")
-                        .multilineTextAlignment(.leading)
-                }
+                    .onDrag { NSItemProvider(object: Bundle.main.bundleURL as NSURL) }
+                TourCue(symbol: "arrow.right")
+                Image(systemName: "gearshape.fill")
+                    .font(.system(size: 42))
+                    .foregroundStyle(.secondary)
             }
-            .padding(12)
-            .background(.background, in: RoundedRectangle(cornerRadius: 12))
-            .overlay {
-                RoundedRectangle(cornerRadius: 12)
-                    .stroke(.secondary.opacity(0.4), style: StrokeStyle(dash: [5, 4]))
-                    .allowsHitTesting(false)
-            }
-
-            Text("Already listed? Just turn on the switch. You can also use + to add the app.")
-                .foregroundStyle(.secondary)
-                .font(.callout)
-            if model.needsRelaunch {
-                Divider()
-                Text("If you’ve enabled access and macOS hasn’t restarted the app, relaunch to continue.")
-                    .font(.callout)
-                finishButton
-            } else {
-                Button("Request access with a macOS prompt") {
-                    Task { await model.requestAccess(for: .screenCapture) }
-                }
+            Text(appName).font(.headline)
+            Button("Reopen System Settings") { model.openSettings(for: .screenCapture) }
                 .buttonStyle(.link)
+            Divider()
+            Text("Once access is on, relaunch if macOS hasn’t already restarted the app.")
+                .foregroundStyle(.secondary)
+            finishButton
+        } else {
+            TourCue(symbol: "display")
+            Text("Allow screen capture").font(.title2.bold())
+            Text("ScreenshotMaxxing needs Screen Recording access to take screenshots and record video.")
+            Button("Open System Settings") { model.openSettings(for: .screenCapture) }
+                .buttonStyle(.borderedProminent)
+                .controlSize(.large)
+            Button("Use the macOS prompt instead") {
+                Task { await model.requestAccess(for: .screenCapture) }
             }
+            .buttonStyle(.link)
         }
     }
 
@@ -224,7 +238,8 @@ struct PermissionOnboardingView: View {
         Group {
             Label("Screen Recording allowed", systemImage: "checkmark.circle.fill")
                 .foregroundStyle(.green)
-            Text("Step 2 of 2 · First Capture Check")
+            TourCue(symbol: "camera.viewfinder")
+            Text("Check screen access")
                 .font(.headline)
             Text(
                 "Take one test screenshot to check access. Allow direct screen access if macOS asks. The app removes the temporary file afterward."

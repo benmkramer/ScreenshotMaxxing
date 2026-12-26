@@ -6,7 +6,7 @@ This project uses GitHub Releases for official downloadable DMGs. The changelog 
 
 ## Unreleased
 
-- Added an optional Quick Tour with editable shortcuts, a practice screenshot, and tips for markup, History, and recording. Reopen it from the menu bar.
+- Added a centered Quick Tour with animated guidance, editable shortcuts, and conflict warnings. Practice Capture Area and Capture Options, then open History to find both screenshots.
 - Setup now opens Screen Recording settings directly and lets you drag the app icon into the list before running the first capture check.
 - Fixed Homebrew publication on fresh runners by granting temporary trust to the ScreenshotMaxxing cask before validation. Packaging CI now tests this step before installing the app.
 

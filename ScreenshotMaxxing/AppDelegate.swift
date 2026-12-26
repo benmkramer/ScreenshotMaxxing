@@ -54,7 +54,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             self?.openPermissionOnboarding()
         },
         openEditor: { [weak self] imageURL, capture in
-            self?.permissionOnboardingWindowController?.model.didCaptureScreenshot()
             self?.openEditor(for: imageURL, capture: capture)
         },
         openVideoEditor: { [weak self] videoURL, capture in
@@ -192,8 +191,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
-    private func startCapture(_ mode: CaptureMode) {
-        captureOrchestrator.startCapture(mode)
+    private func startCapture(_ mode: CaptureMode, fromOptions: Bool = false) {
+        let tour = permissionOnboardingWindowController
+        let step = tour?.model.tourStep
+        captureOrchestrator.startCapture(mode) { [weak tour] in
+            guard let tour, tour.window?.isVisible == true, tour.model.tourStep == step,
+                tour.model.savedPracticeShot(mode, fromOptions: fromOptions)
+            else { return false }
+            tour.show()
+            return true
+        }
     }
 
     private func startRecording(_ options: RecordingOptions) {
@@ -215,11 +222,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         alert.runModal()
     }
 
+    private func reportShortcutError(_ error: Error) {
+        if let model = permissionOnboardingWindowController?.model, model.isEditingShortcut {
+            model.shortcutError = error.localizedDescription
+        } else {
+            presentError(error, title: "Shortcut Unavailable")
+        }
+    }
+
     private func registerAreaCaptureHotKey() {
         do {
             try hotKeyManager?.registerAreaCaptureShortcut(shortcutSettingsStore.areaCaptureShortcut())
         } catch {
-            presentError(error, title: "Shortcut Unavailable")
+            if permissionController.hasAllRequiredPermissions() { reportShortcutError(error) }
         }
     }
 
@@ -227,7 +242,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         do {
             try hotKeyManager?.registerCaptureOptionsShortcut(shortcutSettingsStore.captureOptionsShortcut())
         } catch {
-            presentError(error, title: "Shortcut Unavailable")
+            if permissionController.hasAllRequiredPermissions() { reportShortcutError(error) }
         }
     }
 
@@ -235,7 +250,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         do {
             try hotKeyManager?.registerOpenHistoryShortcut(shortcutSettingsStore.openHistoryShortcut())
         } catch {
-            presentError(error, title: "Shortcut Unavailable")
+            if permissionController.hasAllRequiredPermissions() { reportShortcutError(error) }
         }
     }
 
@@ -252,7 +267,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             menuBarController?.updateAreaCaptureShortcut(shortcut)
             return true
         } catch {
-            presentError(error, title: "Shortcut Unavailable")
+            reportShortcutError(error)
             return false
         }
     }
@@ -264,7 +279,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             shortcutSettingsStore.resetAreaCaptureShortcut()
             menuBarController?.updateAreaCaptureShortcut(shortcut)
         } catch {
-            presentError(error, title: "Shortcut Unavailable")
+            reportShortcutError(error)
         }
         return hotKeyManager?.registeredAreaCaptureShortcut ?? shortcutSettingsStore.areaCaptureShortcut()
     }
@@ -276,7 +291,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             menuBarController?.updateCaptureOptionsShortcut(shortcut)
             return true
         } catch {
-            presentError(error, title: "Shortcut Unavailable")
+            reportShortcutError(error)
             return false
         }
     }
@@ -288,7 +303,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             shortcutSettingsStore.resetCaptureOptionsShortcut()
             menuBarController?.updateCaptureOptionsShortcut(shortcut)
         } catch {
-            presentError(error, title: "Shortcut Unavailable")
+            reportShortcutError(error)
         }
         return hotKeyManager?.registeredCaptureOptionsShortcut ?? shortcutSettingsStore.captureOptionsShortcut()
     }
@@ -300,7 +315,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             menuBarController?.updateOpenHistoryShortcut(shortcut)
             return true
         } catch {
-            presentError(error, title: "Shortcut Unavailable")
+            reportShortcutError(error)
             return false
         }
     }
@@ -312,7 +327,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             shortcutSettingsStore.resetOpenHistoryShortcut()
             menuBarController?.updateOpenHistoryShortcut(shortcut)
         } catch {
-            presentError(error, title: "Shortcut Unavailable")
+            reportShortcutError(error)
         }
         return hotKeyManager?.registeredOpenHistoryShortcut ?? shortcutSettingsStore.openHistoryShortcut()
     }
@@ -473,11 +488,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
 
         let controller = CaptureOptionsWindowController(
-            selectedPane: selectedPane ?? recordingSettingsStore.captureOptionsPane(),
+            selectedPane: selectedPane
+                ?? (permissionOnboardingWindowController?.model.tourStep == .showCaptureOptions
+                    ? .screenshot : recordingSettingsStore.captureOptionsPane()),
             microphoneEnabled: recordingSettingsStore.microphoneEnabled(),
             systemAudioEnabled: recordingSettingsStore.systemAudioEnabled(),
             onSelectCapture: { [weak self] mode in
-                self?.startCapture(mode)
+                self?.startCapture(mode, fromOptions: true)
             },
             onSelectRecording: { [weak self] options in
                 self?.startRecording(options)
@@ -506,10 +523,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         )
         controller.onClose = { [weak self] closedController in
             if self?.captureOptionsWindowController === closedController {
+                self?.permissionOnboardingWindowController?.model.optionsVisible = false
                 self?.captureOptionsWindowController = nil
             }
             self?.refreshAccessoryPolicyAfterWindowClose()
         }
+        permissionOnboardingWindowController?.model.optionsVisible = true
         captureOptionsWindowController = controller
         NSApp.setActivationPolicy(.regular)
         controller.show()
@@ -529,6 +548,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
 
         let controller = PermissionOnboardingWindowController(permissionController: permissionController)
+        controller.model.isShortcutActive = { [weak self] action in
+            switch action {
+            case .captureArea: return self?.hotKeyManager?.registeredAreaCaptureShortcut != nil
+            case .showCaptureOptions: return self?.hotKeyManager?.registeredCaptureOptionsShortcut != nil
+            case .openHistory: return self?.hotKeyManager?.registeredOpenHistoryShortcut != nil
+            }
+        }
         controller.model.performAction = { [weak self] action in
             self?.handleHotKeyAction(action)
         }
@@ -606,6 +632,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func openHistory() {
+        defer { permissionOnboardingWindowController?.model.didOpenHistory() }
         if let window = historyWindowController?.window {
             activateForUserFacingWindow(window)
             return
