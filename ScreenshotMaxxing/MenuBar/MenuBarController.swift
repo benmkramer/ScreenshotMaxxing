@@ -14,6 +14,7 @@ enum MenuBarAction: Equatable {
     case captureWindow
     case captureFullscreen
     case openHistory
+    case showTour
     case openPreferences
     case quit
 }
@@ -57,6 +58,7 @@ final class MenuBarController: NSObject {
             "Capture Window...",
             "Capture Fullscreen",
             openHistoryMenuTitle(openHistoryShortcut: openHistoryShortcut),
+            "Quick Tour…",
             "Settings…",
             "Quit ScreenshotMaxxing",
         ]
@@ -144,6 +146,7 @@ final class MenuBarController: NSObject {
         )
         openHistoryItem.keyEquivalentModifierMask = keyEquivalentModifierMask(for: openHistoryShortcut)
         menu.addItem(openHistoryItem)
+        menu.addItem(NSMenuItem(title: "Quick Tour…", action: #selector(showTour), keyEquivalent: ""))
         menu.addItem(NSMenuItem(title: "Settings…", action: #selector(openPreferences), keyEquivalent: ","))
         menu.addItem(.separator())
         menu.addItem(NSMenuItem(title: "Quit ScreenshotMaxxing", action: #selector(quit), keyEquivalent: "q"))
@@ -262,6 +265,10 @@ final class MenuBarController: NSObject {
 
     @objc private func openHistory() {
         actionHandler(.openHistory)
+    }
+
+    @objc private func showTour() {
+        actionHandler(.showTour)
     }
 
     @objc private func openPreferences() {

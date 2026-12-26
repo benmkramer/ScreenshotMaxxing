@@ -332,6 +332,23 @@ struct ScreenshotMaxxingTests {
         #expect(!shortcut.isReservedSystemScreenshotShortcut)
     }
 
+    @MainActor
+    @Test func systemShortcutConflictRequiresEnabledMatchingKeyAndModifiers() {
+        let shortcut = GlobalKeyboardShortcut.defaultAreaCapture
+        var entry: [String: Any] = [
+            kHISymbolicHotKeyCode as String: NSNumber(value: shortcut.keyCode),
+            kHISymbolicHotKeyModifiers as String: NSNumber(value: shortcut.carbonModifiers),
+            kHISymbolicHotKeyEnabled as String: true,
+        ]
+        #expect(shortcut.matchesSystemShortcut(entry))
+        #expect(!GlobalKeyboardShortcut.defaultCaptureOptions.matchesSystemShortcut(entry))
+        entry[kHISymbolicHotKeyEnabled as String] = false
+        #expect(!shortcut.matchesSystemShortcut(entry))
+        entry[kHISymbolicHotKeyEnabled as String] = true
+        entry[kHISymbolicHotKeyModifiers as String] = UInt32(0)
+        #expect(!shortcut.matchesSystemShortcut(entry))
+    }
+
     @Test func commandShiftScreenshotShortcutsAreReservedForMacOS() {
         let commandShiftFour = GlobalKeyboardShortcut(
             keyCode: UInt32(kVK_ANSI_4),
@@ -815,6 +832,33 @@ struct ScreenshotMaxxingTests {
     }
 
     @MainActor
+    @Test func savedPracticeCaptureBypassesEditor() async throws {
+        let probe = AppOrchestrationProbe()
+        let url = URL(fileURLWithPath: "/tmp/tour.png")
+        let orchestrator = makeAppCaptureOrchestrator(
+            probe: probe,
+            capture: { _ in CaptureResult(mode: .area, fileURL: url) },
+            saveCapture: { _ in
+                Capture(
+                    fileName: "tour.png", captureMode: CaptureMode.area.rawValue, width: 2, height: 3,
+                    originalFilePath: url.fileSystemPath)
+            }
+        )
+        var handled = false
+        let task = try #require(
+            orchestrator.startCapture(
+                .area,
+                handleSavedCapture: {
+                    handled = true
+                    return true
+                }))
+        await task.value
+        #expect(handled)
+        #expect(probe.savedCaptureResults.count == 1)
+        #expect(probe.openedEditors.isEmpty)
+    }
+
+    @MainActor
     @Test func appCaptureOrchestratorCancellationDoesNotPresentError() async throws {
         let probe = AppOrchestrationProbe()
         let orchestrator = makeAppCaptureOrchestrator(
@@ -822,7 +866,13 @@ struct ScreenshotMaxxingTests {
             capture: { _ in throw CaptureError.cancelled }
         )
 
-        let task = try #require(orchestrator.startCapture(.area))
+        let task = try #require(
+            orchestrator.startCapture(
+                .area,
+                handleSavedCapture: {
+                    Issue.record("Cancelled selections must not advance the tour")
+                    return true
+                }))
         await task.value
 
         #expect(probe.requestedCaptureModes == [.area])
@@ -1278,6 +1328,40 @@ struct ScreenshotMaxxingTests {
     }
 
     @MainActor
+    @Test func permissionOnboardingSettingsPathWaitsForScreenAccess() {
+        var granted = false
+        var openedURLs: [URL] = []
+        let controller = AppPermissionController(
+            screenCapturePermissionController: ScreenCapturePermissionController(
+                preflightAccess: { granted },
+                requestAccess: {
+                    Issue.record("Unexpected system prompt")
+                    return false
+                }
+            ),
+            directScreenAccessController: DirectScreenAccessController {
+                false
+            } requestApproval: {
+                Issue.record("Unexpected capture")
+                return false
+            }
+        )
+        let model = PermissionOnboardingModel(permissionController: controller, openURL: { openedURLs.append($0) })
+
+        model.openSettings(for: .screenCapture)
+        #expect(openedURLs.count == 1)
+        #expect(openedURLs.first == AppPermission.screenCapture.settingsURL)
+        #expect(model.needsScreenRecording)
+        #expect(model.needsRelaunch)
+
+        granted = true
+        model.refresh()
+        #expect(!model.needsScreenRecording)
+        #expect(!model.needsRelaunch)
+        #expect(!model.allGranted)
+    }
+
+    @MainActor
     @Test func permissionOnboardingModelOpensSettingsAndOffersRelaunchWhenPermissionRemainsMissing() async {
         var requestCount = 0
         var openedURLs: [URL] = []
@@ -1393,6 +1477,42 @@ struct ScreenshotMaxxingTests {
 
         #expect(!model.isCheckingAccess(for: .directScreenAccess))
         #expect(model.allGranted)
+    }
+
+    @MainActor
+    @Test func quickTourAdvancesOnlyDuringPracticeAndResetsOnPermissionLoss() {
+        var granted = true
+        let controller = AppPermissionController(
+            screenCapturePermissionController: ScreenCapturePermissionController(preflightAccess: { granted }),
+            directScreenAccessController: DirectScreenAccessController({ true }, requestApproval: { false })
+        )
+        let model = PermissionOnboardingModel(permissionController: controller)
+        var completed = false
+        model.onComplete = { completed = true }
+        model.didOpenHistory()
+        #expect(!completed)
+        #expect(!model.savedPracticeShot(.window, fromOptions: false))
+        #expect(!model.savedPracticeShot(.area, fromOptions: true))
+        #expect(model.tourStep == .captureArea)
+        #expect(model.savedPracticeShot(.area, fromOptions: false))
+        model.optionsVisible = true
+        model.refresh()
+        model.optionsVisible = false
+        #expect(!model.savedPracticeShot(.area, fromOptions: false))
+        #expect(model.tourStep == .showCaptureOptions)
+        model.didOpenHistory()
+        #expect(!completed)
+        #expect(model.savedPracticeShot(.window, fromOptions: true))
+        #expect(model.tourStep == .openHistory)
+        #expect(!completed)
+        model.didOpenHistory()
+        #expect(completed)
+
+        granted = false
+        model.refresh()
+        #expect(model.needsScreenRecording)
+        #expect(model.tourStep == .captureArea)
+        #expect(!model.savedPracticeShot(.area, fromOptions: false))
     }
 
     @MainActor

@@ -76,6 +76,12 @@ struct GlobalKeyboardShortcut: Codable, Equatable {
         return parts
     }
 
+    func matchesSystemShortcut(_ entry: [String: Any]) -> Bool {
+        entry[kHISymbolicHotKeyEnabled as String] as? Bool == true
+            && entry[kHISymbolicHotKeyCode as String] as? UInt32 == keyCode
+            && entry[kHISymbolicHotKeyModifiers as String] as? UInt32 == carbonModifiers
+    }
+
     var isReservedSystemScreenshotShortcut: Bool {
         let keyCode = Int(keyCode)
         let usesCommandShift = carbonModifiers & UInt32(cmdKey | shiftKey) == UInt32(cmdKey | shiftKey)
@@ -166,6 +172,7 @@ enum HotKeyAction: UInt32, Equatable {
 
 enum HotKeyManagerError: LocalizedError, Equatable {
     case systemShortcutReserved(GlobalKeyboardShortcut)
+    case systemShortcutEnabled(GlobalKeyboardShortcut)
     case shortcutAlreadyRegistered(GlobalKeyboardShortcut)
     case eventHandlerRegistrationFailed(OSStatus)
     case hotKeyRegistrationFailed(GlobalKeyboardShortcut, OSStatus)
@@ -174,12 +181,14 @@ enum HotKeyManagerError: LocalizedError, Equatable {
         switch self {
         case .systemShortcutReserved(let shortcut):
             "\(shortcut.displayString) is reserved by macOS screenshots. Choose another shortcut, such as Control-Shift-4."
+        case .systemShortcutEnabled(let shortcut):
+            "\(shortcut.displayString) is enabled in macOS Keyboard Shortcuts. Choose a different combination."
         case .shortcutAlreadyRegistered(let shortcut):
             "\(shortcut.displayString) is already used by another ScreenshotMaxxing shortcut."
         case .eventHandlerRegistrationFailed(let status):
             "Could not install the global shortcut handler. OSStatus \(status)."
         case .hotKeyRegistrationFailed(let shortcut, let status):
-            "Could not register \(shortcut.displayString). OSStatus \(status)."
+            "macOS couldn’t register \(shortcut.displayString). Another app may be using it. Try a different shortcut (\(status))."
         }
     }
 }
@@ -263,11 +272,20 @@ final class HotKeyManager {
             throw HotKeyManagerError.systemShortcutReserved(shortcut)
         }
 
+        var systemKeys: Unmanaged<CFArray>?
+        if CopySymbolicHotKeys(&systemKeys) == noErr,
+            let entries = systemKeys?.takeRetainedValue() as? [[String: Any]],
+            entries.contains(where: shortcut.matchesSystemShortcut)
+        {
+            throw HotKeyManagerError.systemShortcutEnabled(shortcut)
+        }
+
         guard !isRegistered(shortcut, excluding: action) else {
             throw HotKeyManagerError.shortcutAlreadyRegistered(shortcut)
         }
 
-        unregisterShortcut(for: action)
+        // Keep the working binding until macOS accepts its replacement.
+        if registeredShortcuts[action] == shortcut { return }
         try installEventHandlerIfNeeded()
 
         let hotKeyID = EventHotKeyID(
@@ -280,7 +298,7 @@ final class HotKeyManager {
             shortcut.carbonModifiers,
             hotKeyID,
             GetApplicationEventTarget(),
-            0,
+            UInt32(kEventHotKeyExclusive),
             &newHotKeyRef
         )
 
@@ -288,6 +306,7 @@ final class HotKeyManager {
             throw HotKeyManagerError.hotKeyRegistrationFailed(shortcut, status)
         }
 
+        unregisterShortcut(for: action)
         hotKeyRefs[action] = newHotKeyRef
         registeredShortcuts[action] = shortcut
     }

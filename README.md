@@ -2,6 +2,12 @@
 
 ScreenshotMaxxing is a local-first native macOS capture utility. It lives in the menu bar, supports keyboard shortcuts, captures screenshots and screen recordings, opens captures in lightweight editors, supports adjustable pixelated blur-based obscuration for screenshots, and stores captures locally.
 
+## First launch
+
+Open System Settings from setup. Drag the app icon into the Screen & System Audio Recording list and turn on ScreenshotMaxxing. If it’s already listed, just turn it on. You can also use **+** to select the app. Relaunch if needed, then choose **Run Capture Check** and approve direct access if prompted.
+
+After setup, the optional **Quick Tour** guides you through Capture Area, a second screenshot from Capture Options, and opening History. Practice screenshots save directly to local History. Open either one there to edit it. Click the keys at each step to change the shortcut. The app checks for duplicates, enabled macOS shortcuts, and registration failures, but other apps can share some shortcuts. Skip the tour or reopen it from the menu bar anytime.
+
 ## Features
 
 - Area, window, and fullscreen screenshot capture.
