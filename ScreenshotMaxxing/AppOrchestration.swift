@@ -60,7 +60,9 @@ final class AppCaptureOrchestrator {
     }
 
     @discardableResult
-    func startCapture(_ mode: CaptureMode) -> Task<Void, Never>? {
+    func startCapture(_ mode: CaptureMode, handleSavedCapture: @escaping @MainActor () -> Bool = { false }) -> Task<
+        Void, Never
+    >? {
         guard hasRequiredPermissions() else {
             openPermissionOnboarding()
             return nil
@@ -70,7 +72,7 @@ final class AppCaptureOrchestrator {
             do {
                 let result = try await capture(mode)
                 let capture = try saveCapture(result)
-                openEditor(result.fileURL, capture)
+                if !handleSavedCapture() { openEditor(result.fileURL, capture) }
             } catch CaptureError.cancelled {
                 return
             } catch RecordingSelectionError.cancelled {

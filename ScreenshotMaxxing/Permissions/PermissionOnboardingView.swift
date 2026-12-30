@@ -15,6 +15,46 @@ final class PermissionOnboardingModel: ObservableObject {
     @Published private(set) var setupStartedPermissions: Set<AppPermission> = []
     @Published private(set) var checkingPermissions: Set<AppPermission> = []
 
+    @Published private(set) var tourStep: HotKeyAction = .captureArea
+    @Published var optionsVisible = false
+    @Published var shortcutError: String?
+    var isShortcutActive: (HotKeyAction) -> Bool = { _ in true }
+    var performAction: (HotKeyAction) -> Void = { _ in }
+    var changeShortcut: (HotKeyAction, GlobalKeyboardShortcut) -> Bool = { _, _ in false }
+    var resetShortcut: ((HotKeyAction) -> GlobalKeyboardShortcut)?
+
+    private(set) var isEditingShortcut = false
+
+    func editShortcut<T>(_ edit: () -> T) -> T {
+        isEditingShortcut = true
+        shortcutError = nil
+        defer {
+            isEditingShortcut = false
+            refresh()
+        }
+        return edit()
+    }
+
+    func savedPracticeShot(_ mode: CaptureMode, fromOptions: Bool) -> Bool {
+        guard allGranted else { return false }
+        switch tourStep {
+        case .captureArea where mode == .area && !fromOptions:
+            tourStep = .showCaptureOptions
+        case .showCaptureOptions where fromOptions:
+            tourStep = .openHistory
+        default:
+            return false
+        }
+        shortcutError = nil
+        return true
+    }
+
+    func didOpenHistory() {
+        if allGranted && tourStep == .openHistory {
+            onComplete()
+        }
+    }
+
     var onComplete: () -> Void = {}
 
     private let permissionController: AppPermissionController
@@ -43,21 +83,8 @@ final class PermissionOnboardingModel: ObservableObject {
         }
     }
 
-    var footerText: String {
-        if allGranted {
-            return "ScreenshotMaxxing is ready."
-        }
-
-        if needsRelaunch {
-            return "After enabling Screen Recording, relaunch ScreenshotMaxxing to apply the change."
-        }
-
-        if states.contains(where: { $0.permission == .directScreenAccess && !$0.isGranted && $0.isSetupEnabled }) {
-            return
-                "Approve macOS direct screen access now so your first real screenshot can continue without another setup prompt."
-        }
-
-        return "Enable Screen Recording in System Settings, then relaunch ScreenshotMaxxing."
+    var needsScreenRecording: Bool {
+        states.contains { $0.permission == .screenCapture && !$0.isGranted }
     }
 
     var primaryActionTitle: String {
@@ -69,6 +96,9 @@ final class PermissionOnboardingModel: ObservableObject {
 
         if allGranted {
             setupStartedPermissions = []
+        } else {
+            tourStep = .captureArea
+            shortcutError = nil
         }
     }
 
@@ -101,6 +131,7 @@ final class PermissionOnboardingModel: ObservableObject {
             return
         }
 
+        setupStartedPermissions.insert(permission)
         openURL(settingsURL)
     }
 
@@ -143,125 +174,97 @@ final class PermissionOnboardingModel: ObservableObject {
 struct PermissionOnboardingView: View {
     @ObservedObject var model: PermissionOnboardingModel
 
-    var body: some View {
-        VStack(alignment: .leading, spacing: 22) {
-            header
-
-            VStack(spacing: 0) {
-                ForEach(model.states) { state in
-                    PermissionOnboardingRow(
-                        state: state,
-                        actionTitle: model.actionTitle(for: state.permission),
-                        isCheckingAccess: model.isCheckingAccess(for: state.permission)
-                    ) {
-                        Task {
-                            await model.requestAccess(for: state.permission)
-                        }
-                    }
-
-                    if state.id != model.states.last?.id {
-                        Divider()
-                    }
-                }
-            }
-            .background(.background)
-            .overlay {
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .stroke(.quaternary, lineWidth: 1)
-            }
-
-            footer
-        }
-        .padding(28)
-        .frame(width: 560)
+    private var appName: String {
+        Bundle.main.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String
+            ?? Bundle.main.bundleURL.deletingPathExtension().lastPathComponent
     }
-
-    private var header: some View {
-        HStack(alignment: .top, spacing: 14) {
-            Image(systemName: "camera.viewfinder")
-                .font(.system(size: 34, weight: .medium))
-                .symbolRenderingMode(.hierarchical)
-                .foregroundStyle(Color.accentColor)
-                .frame(width: 42, height: 42)
-
-            VStack(alignment: .leading, spacing: 6) {
-                Text("Set Up ScreenshotMaxxing")
-                    .font(.title2.weight(.semibold))
-
-                Text("Enable Screen Recording before taking your first screenshot.")
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-        }
-    }
-
-    private var footer: some View {
-        HStack(spacing: 12) {
-            Text(model.footerText)
-                .font(.footnote)
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-
-            Spacer()
-
-            Button(model.primaryActionTitle) {
-                model.primaryAction()
-            }
-            .keyboardShortcut(.defaultAction)
-            .disabled(!model.allGranted && !model.needsRelaunch)
-        }
-    }
-}
-
-private struct PermissionOnboardingRow: View {
-    let state: AppPermissionState
-    let actionTitle: String
-    let isCheckingAccess: Bool
-    let requestAccess: () -> Void
 
     var body: some View {
-        HStack(spacing: 12) {
-            Image(systemName: state.isGranted ? "checkmark.circle.fill" : state.permission.systemImageName)
-                .font(.system(size: 20, weight: .semibold))
-                .symbolRenderingMode(.hierarchical)
-                .foregroundStyle(state.isGranted ? .green : .secondary)
-                .frame(width: 28, height: 28)
-
-            VStack(alignment: .leading, spacing: 4) {
-                Text(state.permission.displayName)
-                    .font(.headline)
-
-                Text(state.permission.explanation)
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-            }
-
-            Spacer(minLength: 16)
-
-            if state.isGranted {
-                Text("Allowed")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(.green)
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 5)
+        VStack(spacing: 16) {
+            if model.needsScreenRecording {
+                screenRecording
+            } else if model.allGranted {
+                QuickTourView(model: model)
             } else {
-                Button(action: requestAccess) {
-                    if isCheckingAccess {
-                        HStack(spacing: 6) {
-                            ProgressView()
-                                .controlSize(.small)
-
-                            Text("Checking")
-                        }
-                    } else {
-                        Text(actionTitle)
-                    }
-                }
-                .disabled(!state.isSetupEnabled || isCheckingAccess)
+                captureCheck
             }
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 13)
+        .multilineTextAlignment(.center)
+        .fixedSize(horizontal: false, vertical: true)
+        .padding(24)
+        .frame(width: 400)
+    }
+
+    @ViewBuilder
+    private var screenRecording: some View {
+        if model.needsRelaunch {
+            Text("Turn on Screen Recording").font(.title2.bold())
+            Text(
+                "Drag this icon into the recording list in System Settings. If it’s already there, just turn on the switch."
+            )
+            HStack(spacing: 18) {
+                Image(nsImage: NSWorkspace.shared.icon(forFile: Bundle.main.bundlePath))
+                    .resizable()
+                    .frame(width: 72, height: 72)
+                    .accessibilityLabel("Drag \(appName) to System Settings")
+                    .onDrag { NSItemProvider(object: Bundle.main.bundleURL as NSURL) }
+                TourCue(symbol: "arrow.right")
+                Image(systemName: "gearshape.fill")
+                    .font(.system(size: 42))
+                    .foregroundStyle(.secondary)
+            }
+            Text(appName).font(.headline)
+            Button("Reopen System Settings") { model.openSettings(for: .screenCapture) }
+                .buttonStyle(.link)
+            Divider()
+            Text("Once access is on, relaunch if macOS hasn’t already restarted the app.")
+                .foregroundStyle(.secondary)
+            finishButton
+        } else {
+            TourCue(symbol: "display")
+            Text("Allow screen capture").font(.title2.bold())
+            Text("ScreenshotMaxxing needs Screen Recording access to take screenshots and record video.")
+            Button("Open System Settings") { model.openSettings(for: .screenCapture) }
+                .buttonStyle(.borderedProminent)
+                .controlSize(.large)
+            Button("Use the macOS prompt instead") {
+                Task { await model.requestAccess(for: .screenCapture) }
+            }
+            .buttonStyle(.link)
+        }
+    }
+
+    private var captureCheck: some View {
+        Group {
+            Label("Screen Recording allowed", systemImage: "checkmark.circle.fill")
+                .foregroundStyle(.green)
+            TourCue(symbol: "camera.viewfinder")
+            Text("Check screen access")
+                .font(.headline)
+            Text(
+                "Take one test screenshot to check access. Allow direct screen access if macOS asks. The app removes the temporary file afterward."
+            )
+            if model.isCheckingAccess(for: .directScreenAccess) {
+                ProgressView("Checking access…")
+            } else {
+                let retry = model.setupStartedPermissions.contains(.directScreenAccess)
+                if retry {
+                    Text("The check didn’t finish. Confirm Screen Recording is on and try again.")
+                        .foregroundStyle(.secondary)
+                }
+                Button(retry ? "Try Again" : "Run Capture Check") {
+                    Task { await model.requestAccess(for: .directScreenAccess) }
+                }
+                .buttonStyle(.borderedProminent)
+            }
+        }
+    }
+
+    private var finishButton: some View {
+        Button(model.primaryActionTitle) {
+            model.primaryAction()
+        }
+        .keyboardShortcut(.defaultAction)
     }
 }
 
